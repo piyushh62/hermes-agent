@@ -130,3 +130,35 @@ def test_unprivate_direct_socket_does_not_bypass_pointer_checks(short_root, untr
         with pytest.raises(DiscoveryError, match="unsafe_control_permissions"):
             resolve_private_socket_path(home)
         assert resolve_client_socket_path(home) == home / "gateway.sock"
+
+
+@pytest.mark.parametrize("refused", [True, False])
+def test_stale_pointer_retries_owned_direct_only_before_send(tmp_path, monkeypatch, refused):
+    from unittest.mock import MagicMock
+    from types import SimpleNamespace
+    from gateway import control_socket as control
+
+    pointer = tmp_path / "control.sock"
+    direct = tmp_path / "gateway.sock"
+    monkeypatch.setattr(control, "resolve_client_socket_path", lambda home: pointer)
+    real_lstat = Path.lstat
+    node = SimpleNamespace(st_mode=stat.S_IFSOCK | 0o755, st_uid=os.getuid())
+    monkeypatch.setattr(Path, "lstat", lambda path: node if path == direct else real_lstat(path))
+    first, second = MagicMock(), MagicMock()
+    first.__enter__.return_value = first
+    second.__enter__.return_value = second
+    if refused:
+        first.connect.side_effect = ConnectionRefusedError()
+    else:
+        first.sendall.side_effect = BrokenPipeError()
+    second.recv.return_value = b"ok\n"
+    factory = MagicMock(side_effect=[first, second])
+    monkeypatch.setattr(socket, "socket", factory)
+    answer = control._query_unix_socket_with_status(tmp_path, b"probe", 1)
+    if refused:
+        assert answer == (b"ok", True)
+        second.connect.assert_called_once_with(str(direct))
+        first.sendall.assert_not_called()
+    else:
+        assert answer == (None, True)
+        factory.assert_called_once()

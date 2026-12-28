@@ -706,22 +706,38 @@ def _read_response_line(read: Callable[[], bytes], deadline: float) -> Optional[
 
 
 def _query_unix_socket_with_status(home: Path, request: bytes, timeout: float) -> tuple[Optional[bytes], bool]:
+    deadline = time.monotonic() + timeout
     path = resolve_client_socket_path(home)
     if path is None:
         return None, False
-    # Pre-connect OSError (FileNotFoundError / ConnectionRefusedError / stale socket) proves zero
-    # request bytes were sent. Once connect() succeeds, any send/read timeout or reset is treated
-    # as reached so non-idempotent callers do not retry a request the gateway may already run.
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
-        sock.settimeout(timeout)
-        try:
-            sock.connect(str(path))
-        except OSError:
+    direct = Path(home) / _SOCKET_FILENAME
+    # An old pointer may outlive its listener after a downgrade. Retry only
+    # on a definite pre-send refusal, never a timeout or a lost reply.
+    for candidate in (path, direct):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
             return None, False
-        with contextlib.suppress(OSError):
-            sock.sendall(request)
-            return _read_response_line(lambda: sock.recv(65536), time.monotonic() + timeout), True
-    return None, True
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(remaining)
+            try:
+                sock.connect(str(candidate))
+            except (ConnectionRefusedError, FileNotFoundError):
+                if candidate == direct:
+                    return None, False
+                try:
+                    node = direct.lstat()
+                except OSError:
+                    return None, False
+                if not stat.S_ISSOCK(node.st_mode) or node.st_uid != os.getuid() or not node.st_mode & 0o077:
+                    return None, False
+                continue
+            except OSError:
+                return None, False
+            with contextlib.suppress(OSError):
+                sock.sendall(request)
+                return _read_response_line(lambda: sock.recv(65536), deadline), True
+            return None, True
+    return None, False
 
 
 def _query_unix_socket(home: Path, request: bytes, timeout: float) -> Optional[bytes]:
