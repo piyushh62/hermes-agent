@@ -605,6 +605,28 @@ describe('useFirstRunOnboarding', () => {
     }
   )
 
+  it('checks a profile override before probing an undialed local-looking owner', async () => {
+    const { gateway, hook, presence, registry, session, states } = await loadFresh()
+    const backend = makeBackend()
+    const local = makeConnection('local', 'local')
+
+    session.$connection.set(local)
+    gateway.setPrimaryGatewayConnection(local)
+    registry.$connectionsRegistry.set(registryOf(['local', 'local']))
+    const getConnectionConfig = vi.fn(async () => ({ mode: 'remote', remoteUrl: 'https://other.invalid' }) as const)
+    setDesktopBridge({ getConnectionConfig } as never)
+    states.$sessionTiles.set([
+      { ownerRoute: { connectionId: 'local', profile: 'work' }, storedSessionId: 'owned' } as never
+    ])
+    session.$selectedStoredSessionId.set('owned')
+    await act(async () => {
+      renderHook(() => hook.useFirstRunOnboarding(backend.request, openChat, true))
+    })
+    expect(getConnectionConfig).toHaveBeenCalledWith('work')
+    expect(backend.calls).toEqual([])
+    expect(presence.$onboardingDecided.get()).toBe(true)
+  })
+
   it.each([
     ['a modeless owner', undefined],
     ['a Bot Mode owner stamped local from its connection', 'local' as const]

@@ -142,7 +142,14 @@ export function useFirstRunOnboarding(request: OnboardingRequest, open: Onboardi
 
     if (targetMode === 'remote') {
       markOnboardingDecided()
-    } else if (targetMode === 'local' && gatewayOpen) {
+      return
+    }
+
+    if (targetMode !== 'local' || !gatewayOpen) {
+      return
+    }
+
+    const startLocal = () => {
       const switched = lastMode.current !== null && lastMode.current !== setupGuide
       lastMode.current = setupGuide
 
@@ -153,7 +160,42 @@ export function useFirstRunOnboarding(request: OnboardingRequest, open: Onboardi
         void decideOnboarding(request, open, { intro: firstRunIntro(), freshLaunch: !switched }, switched)
       }
     }
-  }, [gatewayOpen, gatewaySwitching, open, request, setupGuide, skipByHost, targetMode])
+
+    // A local registry entry can dial a remote override for this profile.
+    // Ask Electron before the first dial, independently of the sidebar cache.
+    const owner = sessionRpcOwner(focusedStoredSessionId)
+    const profile = isSessionOwnerRoute(owner) ? owner.profile : typeof owner === 'string' ? owner : ''
+    const id = isSessionOwnerRoute(owner) ? owner.connectionId : null
+    const config = window.hermesDesktop?.getConnectionConfig
+
+    if (!config || !profile || dialedGatewayModeFor(id, profile)) {
+      startLocal()
+
+      return
+    }
+
+    let live = true
+    const finish = (local: boolean) => {
+      if (!live) {
+        return
+      }
+      live = false
+      clearTimeout(timer)
+      if (local) {
+        startLocal()
+      } else {
+        markOnboardingDecided()
+      }
+    }
+    const timer = setTimeout(() => finish(false), 1500)
+
+    void config(profile).then(result => finish(result.mode === 'local'), () => finish(false))
+
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [focusedStoredSessionId, gatewayOpen, gatewaySwitching, open, request, setupGuide, skipByHost, targetMode])
 
   useEffect(() => {
     if (!isMainWindow()) {
