@@ -438,13 +438,14 @@ export function isCollapsePane(paneId: string): boolean {
   return collapsePanes.has(paneId)
 }
 
-const resetHandlers = new Set<() => void>()
+type LayoutResetHandler = (tree: LayoutNode) => LayoutNode
+const resetHandlers = new Set<LayoutResetHandler>()
 
 /** Run during a layout reset, BEFORE generic adoption — lets an owner
  *  pre-place its panes into the fresh default tree (session tiles collapse
  *  into main as tabs) so adoption sees them already placed and never scatters
  *  them to their old edges. */
-export function registerLayoutResetHandler(fn: () => void): () => void {
+export function registerLayoutResetHandler(fn: LayoutResetHandler): () => void {
   resetHandlers.add(fn)
 
   return () => {
@@ -2110,12 +2111,17 @@ export function resetLayoutTree() {
     setStripTabHidden(paneId, false)
   }
 
-  $layoutTree.set(defaultTrees[modeLayout.mode])
+  // Build the replacement before publishing it. A temporary default tree
+  // would discard the focused tile before its owner can restore selection.
+  let next = defaultTrees[modeLayout.mode]
+
+  if (next) {
+    for (const prepare of resetHandlers) {
+      next = prepare(next)
+    }
+  }
+  $layoutTree.set(next)
   markActivePreset(modeLayout.mode === 'simple' ? 'sidebar-left' : 'default')
-  // Owners PRE-PLACE their panes into the fresh default (session tiles stack
-  // into main as tabs) FIRST, so generic adoption sees them already in-tree
-  // and never scatters them to their old edges.
-  resetHandlers.forEach(fn => fn())
   // Everything still missing (plugin panes) adopts by placement.
   adoptContributedPanes()
 

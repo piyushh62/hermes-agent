@@ -29,9 +29,9 @@ import { ReasoningMenuPanel } from '@/app/shell/reasoning-menu-panel'
 import { formatRefValue } from '@/components/assistant-ui/directive-text'
 import { BotChatTabLead, botChatTabMenuItems, useCanonicalBotChatSession } from '@/components/chat-agent-tab'
 import { usePaneVisible } from '@/components/pane-shell/pane-visibility'
-import { findGroupOfPane } from '@/components/pane-shell/tree/model'
+import { findGroupOfPane, insertAtGroup, type LayoutNode } from '@/components/pane-shell/tree/model'
 import type { TabActionsMenu, TabActionsMenuProps } from '@/components/pane-shell/tree/renderer/track-model'
-import { $layoutTree, closeTreePane, moveTreePane, setTreeGroupTabStrip } from '@/components/pane-shell/tree/store'
+import { $layoutTree, closeTreePane, setTreeGroupTabStrip } from '@/components/pane-shell/tree/store'
 import {
   $workspaceOwnerChats,
   $workspaceOwnerLabels,
@@ -68,6 +68,7 @@ import {
   sessionPinId
 } from '@/store/session'
 import { sessionNeedsInput } from '@/store/session-card-wait'
+import { $focusedTreePaneId } from '@/store/session-focus'
 import { isSessionRemovalPending } from '@/store/session-removal'
 import { requestForSessionProfile } from '@/store/session-request-router'
 import {
@@ -1193,24 +1194,25 @@ export function SessionTileCloseConfirm() {
   )
 }
 
-/** Layout reset → every session tile collapses into the MAIN zone as a tab
- *  after the workspace (the primary session stays the first tab), the "smart"
- *  reset: N scattered tiles become one tab bar over the chat instead of
- *  re-docking to their old edges.
- *
- *  Runs BEFORE generic adoption (see registerLayoutResetHandler) — the tiles
- *  aren't in the fresh tree yet, so each `moveTreePane` ADDS the tile into the
- *  workspace group as a tab (append). The main group id is re-read each pass
- *  because appending returns a new tree. */
-export function stackSessionTilesIntoMain(): void {
-  for (const tile of $sessionTiles.get()) {
-    const tree = $layoutTree.get()
-    const mainGroup = tree ? findGroupOfPane(tree, 'workspace')?.id : null
+/** Stack silently. A layout reset is not a drag or a request to switch chats. */
+export function stackSessionTilesIntoMain(tree: LayoutNode, focused = $focusedTreePaneId.get()): LayoutNode {
+  const main = findGroupOfPane(tree, 'workspace')
 
-    if (mainGroup) {
-      moveTreePane(`session-tile:${tile.storedSessionId}`, { groupId: mainGroup, pos: 'center' })
+  if (!main) {
+    return tree
+  }
+
+  let next = tree
+
+  for (const tile of $sessionTiles.get()) {
+    const id = `session-tile:${tile.storedSessionId}`
+
+    if (!findGroupOfPane(next, id)) {
+      next = insertAtGroup(next, main.id, id, 'center', null, id === focused) ?? next
     }
   }
+
+  return next
 }
 
 /** The three scalars the tab menu actually renders, derived from the stored
