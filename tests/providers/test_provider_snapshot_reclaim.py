@@ -199,3 +199,31 @@ def test_a_data_only_uninstall_keeps_the_snapshots_live_processes_import(loader,
 
     assert not failures and not (home / "notes.md").exists()
     assert (root / "pkg" / "lazy.py").is_file()
+
+
+@pytest.mark.parametrize("failure", ["parent", "owned", "unswept"])
+def test_shared_home_denied_uses_private_snapshot(loader, tmp_path, monkeypatch, failure):
+    import pm.filesystem
+
+    reload, hooks = loader
+    real = reload.tempfile.mkdtemp
+
+    def denied(*args, **kwargs):
+        raise PermissionError(13, "shared runtime denied")
+
+    def make_root(*, prefix, dir=None):
+        if dir == _parent():
+            denied()
+        return real(prefix=prefix, dir=tmp_path)
+
+    monkeypatch.setattr(reload.tempfile, "mkdtemp", make_root)
+    if failure == "parent":
+        monkeypatch.setattr(reload, "mkdir_under_hermes_home", denied)
+    if failure == "unswept":
+        monkeypatch.setattr(pm.filesystem, "lock_path", denied)
+    root = reload._new_root()
+    assert root.parent == tmp_path
+    (root / "lazy.py").write_text("answer = 42")
+    release, args = hooks.pop()
+    release(*args)
+    assert not root.exists()

@@ -110,12 +110,26 @@ def _release_root(root: Path, owner_fd: int | None, creator_pid: int) -> None:
     shutil.rmtree(long_root(root), ignore_errors=True)
 
 
+def _private_root() -> Path:
+    """A shared runtime can belong to another UID. Never change its permissions.
+
+    Only in this case accept the risk of age-based temp cleanup over losing all plugins.
+    """
+    logger.warning("Cannot write shared provider snapshots; using a private temporary directory")
+    root = Path(tempfile.mkdtemp(prefix="hermes-provider-plugins-"))
+    atexit.register(_release_root, root, None, os.getpid())
+    return root
+
+
 def _new_root() -> Path:
     """This process's root: ``owned-`` with its owner lock held until the process exits, or ``unswept-`` without one
     when the setup lock is unavailable."""
     from pm.filesystem import lock_path
 
-    parent = mkdir_under_hermes_home(get_default_hermes_root().joinpath(*PROVIDER_PLUGIN_SNAPSHOT_PARTS))
+    try:
+        parent = mkdir_under_hermes_home(get_default_hermes_root().joinpath(*PROVIDER_PLUGIN_SNAPSHOT_PARTS))
+    except PermissionError:
+        return _private_root()
     try:
         setup_fd = lock_path(parent / _SETUP_LOCK, timeout=_SETUP_WAIT_SECONDS)
     except PermissionError:  # another user's lock file: a home shared across UIDs
@@ -125,13 +139,19 @@ def _new_root() -> Path:
         # name no sweep matches. It is still removed on a normal exit; after a crash it stays.
         logger.warning("Could not take %s; this process's provider plugin snapshots will not be reclaimed if it "
                        "crashes, and it reclaims no others", parent / _SETUP_LOCK)
-        root = Path(tempfile.mkdtemp(prefix=_UNSWEPT_PREFIX, dir=parent))
+        try:
+            root = Path(tempfile.mkdtemp(prefix=_UNSWEPT_PREFIX, dir=parent))
+        except PermissionError:
+            return _private_root()
         atexit.register(_release_root, root, None, os.getpid())
         return root
     claimed: list[Path] = []
     try:
         claimed = _claim_dead_roots(parent)
-        root = Path(tempfile.mkdtemp(prefix=_OWNED_PREFIX, dir=parent))
+        try:
+            root = Path(tempfile.mkdtemp(prefix=_OWNED_PREFIX, dir=parent))
+        except PermissionError:
+            return _private_root()
         try:
             owner_fd = lock_path(root / _OWNER_LOCK, timeout=0)
         except BaseException:
