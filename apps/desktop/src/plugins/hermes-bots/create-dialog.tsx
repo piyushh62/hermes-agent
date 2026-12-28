@@ -883,6 +883,9 @@ export function CreateAgentDialog({ open, onClose, onConfigureModel, roster }: C
     const target = createTarget
 
     const flight = singleFlight(flightRef, async () => {
+      // The active gateway can change without a render. Snapshot it at the same
+      // synchronous boundary as host.request, before the first await.
+      const owner = target || String(host.state?.connectionId?.get?.() || '').trim()
       const created = await requestForTarget<ProfilesCreateResult>('profiles.create', {
         name: slug,
         description: descriptionText,
@@ -929,7 +932,6 @@ export function CreateAgentDialog({ open, onClose, onConfigureModel, roster }: C
 
       createdRef.current = slug
       draftTargetRef.current = target
-      const owner = target || activeConnectionId
       draftReceiptRef.current = {
         owner,
         warning: created?.warnings?.length

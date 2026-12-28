@@ -261,6 +261,23 @@ describe('profile creation warnings', () => {
     }
   })
 
+  it('pins the model action to the gateway at dispatch rather than the last render', async () => {
+    mocks.activeConnection.value = 'gateway-a'
+    const base = mocks.request.getMockImplementation()!
+    mocks.request.mockImplementation(async (method: string, params?: unknown) => method === 'setup.runtime_check'
+      ? { ok: false, error: 'No credentials.' } : base(method, params))
+    const configure = vi.fn()
+    await renderDialog(true, configure)
+    await showNotifications()
+    const create = screen.getByRole('button', { name: 'Create bot' })
+    mocks.activeConnection.value = 'gateway-b'
+    fireEvent.click(create)
+    const action = await screen.findByRole('button', { name: 'Configure model' })
+    mocks.activeConnection.value = 'gateway-c'
+    fireEvent.click(action)
+    expect(configure).toHaveBeenCalledWith(expect.objectContaining({ connectionId: 'gateway-b' }))
+  })
+
   it('pins Configure model to the creating connection when the roster does not list the bot after a switch', async () => {
     mocks.activeConnection.value = 'gateway-a'
     const base = mocks.request.getMockImplementation()!
