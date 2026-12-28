@@ -542,6 +542,11 @@ describe("an agent card's chats", () => {
 })
 
 describe('agentChatCount', () => {
+  it('does not advertise hidden automation runs when all readable chats are loaded', () => {
+    expect(agentChatCount(0, false, 2)).toEqual({ value: 0, more: false })
+    expect(agentChatCount(1, false, 3)).toEqual({ value: 1, more: false })
+  })
+
   it('states the loaded chats when the list holds all of them', () => {
     expect(agentChatCount(134, false)).toEqual({ value: 134, more: false })
   })

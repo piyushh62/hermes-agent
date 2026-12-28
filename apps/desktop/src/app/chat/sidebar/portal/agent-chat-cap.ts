@@ -196,14 +196,11 @@ export interface AgentChatCount {
   more: boolean
 }
 
-/** The agent's chats as its card states them. The backend's own count of the profile is the number
- *  (never under what is on screen: a chat can be listed before the count catches up). Without one (an
- *  older backend, or an agent on a machine the list was not read from) a profile whose list stopped at
- *  its page holds more chats than are loaded, and the loaded number moves as chats arrive and old
- *  ones leave the page (135, then 134): the card then states the full pages it holds as a floor
- *  ("100+") instead of passing the loaded window off as the total. */
+/** A complete list knows exactly how many chats can be opened. A profile total can
+ *  also include hidden sessions. Consult it only for paged lists, falling back to
+ *  a stable full-page floor when older gateways omit the total. */
 export function agentChatCount(loaded: number, truncated: boolean, total?: number): AgentChatCount {
-  if (total !== undefined) {
+  if (truncated && total !== undefined) {
     return { value: Math.max(total, loaded), more: false }
   }
 
