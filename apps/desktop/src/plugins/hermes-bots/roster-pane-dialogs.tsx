@@ -7,6 +7,7 @@ import { EditProfileDialog } from './edit-profile-dialog'
 import { disbandGroupChat, openGroupChat } from './group-chat-view'
 import type { useBots } from './i18n'
 import { deleteBot } from './profile-ops'
+import { configureCreatedBotModel } from './roster-actions'
 import type { GroupMember, RosterRow } from './types'
 import { createBotSection, moveGroupChatsToSection, renameBotSection, type SectionDialogState } from './user-sections'
 import { SectionNameDialog } from './user-sections-ui'
@@ -61,7 +62,7 @@ export function renderRosterDialogs({
           setCreateOpen(false)
           void refetch()
         }}
-        onConfigureModel={setEditing}
+        onConfigureModel={configureCreatedBotModel}
         open={createOpen}
         roster={activeSourceRoster}
       />

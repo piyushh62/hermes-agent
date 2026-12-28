@@ -976,3 +976,16 @@ function dismissGroupChatForBotOpen(): null | { group: string; roomId: string } 
     roomId
   }
 }
+
+/** A persistent notice can outlive the Bots pane. Route to the created
+ * profile directly, even if another gateway is active by click time. */
+export function configureCreatedBotModel(bot: RosterRow) {
+  const query = new URLSearchParams({
+    agentProfile: bot.targetProfile || bot.name,
+    connection: bot.connectionId || 'local',
+    panel: 'settings',
+    tab: 'config:model'
+  })
+
+  host.navigate(`/settings?${query}`)
+}

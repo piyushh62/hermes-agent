@@ -24,6 +24,7 @@ const { hostMock, markUnreadMock, storageMock } = vi.hoisted(() => {
 
   return {
     hostMock: {
+      navigate: vi.fn(),
       notify: vi.fn(),
       request: vi.fn(),
       setFocused: (id: string, owner: { connectionId: string; profile: string } | null = null) => {
@@ -518,4 +519,13 @@ describe('the toast preference', () => {
     expect(() => setActivityToasts(false)).not.toThrow()
     expect($activityToasts.get()).toBe(false)
   })
+})
+
+it('opens model settings for the creation owner without relying on a mounted roster', async () => {
+  const { configureCreatedBotModel } = await import('./roster-actions')
+
+  configureCreatedBotModel({ connectionId: 'other&one', name: 'alias', targetProfile: 'writer' } as RosterRow)
+  expect(hostMock.navigate).toHaveBeenCalledWith(
+    '/settings?agentProfile=writer&connection=other%26one&panel=settings&tab=config%3Amodel'
+  )
 })
