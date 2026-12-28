@@ -170,6 +170,14 @@ it.each(['disabled', 'error'] as const)('starts a normal chat with the agent whe
   })
 })
 
+it('keeps the chat count beside a full card description', () => {
+  $lastRoster.set([
+    { connectionId: 'remote', description: 'Writes the docs', name: 'alpha', sourceScoped: true } as RosterRow
+  ])
+  render(<SimplifiedBotChatRow agent={agent} fallbackSummary="3 chats" />)
+  expect(screen.getByRole('button', { name: 'Alpha', description: 'Writes the docs 3 chats' })).toBeTruthy()
+})
+
 it('shows only the bare chat count on a slim or rows card while a screen reader still hears the whole line', () => {
   $lastRoster.set([
     { connectionId: 'remote', description: 'Writes the docs', name: 'alpha', sourceScoped: true } as RosterRow

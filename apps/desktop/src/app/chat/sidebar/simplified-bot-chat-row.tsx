@@ -40,7 +40,7 @@ function botChatAriaProps(ariaLabel: string | undefined, nameId: string, subtitl
 }
 
 /** The card's second line at rest: the bare count where slim and rows ask for it (the whole line
- *  stays what a screen reader hears), else the roster's description or the fallback on a card. */
+ *  stays what a screen reader hears), else the description alongside the chat count. */
 function restingSubtitle(
   appearance: 'card' | 'hidden',
   count: string | undefined,
@@ -56,7 +56,19 @@ function restingSubtitle(
     )
   }
 
-  return appearance === 'card' ? description || fallbackSummary : undefined
+  if (appearance === 'hidden') {
+    return undefined
+  }
+  if (!description || !fallbackSummary) {
+    return description || fallbackSummary
+  }
+
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      <span className="truncate">{description}</span>{' '}
+      <span className="shrink-0">{fallbackSummary}</span>
+    </span>
+  )
 }
 
 interface SimplifiedBotChatRowProps {
@@ -64,7 +76,7 @@ interface SimplifiedBotChatRowProps {
   appearance?: 'card' | 'hidden'
   ariaLabel?: string
   summary?: ReactNode
-  /** The card's second line when the roster has no description for the agent. */
+  /** The card's second line with the localized chat count. */
   fallbackSummary?: ReactNode
   /** Slim and rows (store/portal-sidebar-style.ts): the bare chat count shown in place of the second
    *  line ('' when there are none); `fallbackSummary` stays what a screen reader hears. */
