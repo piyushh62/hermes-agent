@@ -425,3 +425,11 @@ def test_a_caller_loaded_before_the_repair_parameter_gets_the_same_decision(tmp_
     assert (old_owner.name, mode(old_overlay / "gateway.lock"), mode(old_unserved / "gateway.lock")) == (
         new_owner.name, mode(new_overlay / "gateway.lock"), mode(new_unserved / "gateway.lock"))
     assert (mode(new_overlay / "gateway.lock"), mode(new_unserved / "gateway.lock")) == expected[judged]
+
+
+@pytest.mark.parametrize("data", [b"", b"{", b"\xff", b"[]", b"null", b"[" * 5000])
+def test_malformed_control_identify_is_a_discovery_error(data):
+    from hermes_cli.gateway_runtime_discovery import _identify_response
+
+    with pytest.raises(DiscoveryError, match="invalid_control_response"):
+        _identify_response(data)
