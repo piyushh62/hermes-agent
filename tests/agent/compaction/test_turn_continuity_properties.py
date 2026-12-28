@@ -316,3 +316,17 @@ def test_a_second_pass_keeps_an_ask_the_summary_was_merged_into() -> None:
     carried = _after_summary(out)
     assert (carried.count(ask), carried.count(steer)) == (1, 1), carried[-800:]
     assert carried.index(ask) < carried.index(steer)
+
+
+def test_repeated_steer_keeps_last_occurrence_order():
+    comp = _compressor(32_000)
+    ids = _Ids()
+    rows = [{"role": "user", "content": "Review the diff"}, *ids.terminal()]
+    for text in ("Compare main", "Compare dev", "Compare main"):
+        rows.extend([steer_user_row(text), *ids.terminal()])
+    turn = comp._find_inflight_turn_requests(rows, comp._find_inflight_user_task(rows))
+    summary = comp._with_summary_prefix("## Goal\nContinue.")
+    kept = [{"role": "user", "content": summary + "\n" + _SUMMARY_END_MARKER, COMPRESSED_SUMMARY_METADATA_KEY: True}]
+    replay = _after_summary(comp._restate_inflight_turn_requests(kept, turn))
+    assert replay.count("Compare main") == 1
+    assert replay.index("Compare dev") < replay.index("Compare main")

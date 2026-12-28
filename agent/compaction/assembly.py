@@ -947,7 +947,10 @@ class HandoffAndInflightMixin:
         if carrier_idx < 0:
             return compressed
         present = self._requests_after_summary(compressed, carrier_idx)
-        missing = [unit for unit in dict.fromkeys(turn.units) if unit not in present]
+        # A later correction can reinstate an earlier request (A, B, A).
+        # Deduplicate by last occurrence so the final instruction still wins.
+        latest = reversed(dict.fromkeys(reversed(turn.units)))
+        missing = [unit for unit in latest if unit not in present]
         if not missing:
             return compressed
         restated = _INFLIGHT_TASK_REPLAY_HEADER + "\n" + "\n\n".join(missing)
