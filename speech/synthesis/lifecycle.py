@@ -42,6 +42,9 @@ _tts_owners: dict[str, Context] = {}
 # Monotonic generation per profile home, kept past claim so an outer unload skips a home superseded
 # even by a nested acquire+zero-window release that already cleared its new ``_tts_owners`` entry.
 _tts_owner_generations: dict[str, int] = {}
+# Same-thread re-entry supersedes the outer warm. A concurrent warm may still
+# finish with a resident resource of its own after another thread's unload.
+_warming = threading.local()
 # Held across an unload's release hooks instead of the lease lock, so another thread's acquire warms
 # only once those hooks are done. Taken before the lease lock. Re-entrant: a release() hook may
 # acquire or release a lease on the same thread (warming at once); the unload then skips owners that
@@ -267,7 +270,15 @@ def acquire_tts_lease(lease: str, tts_config: Optional[dict[str, Any]] = None) -
         holders = len(_tts_leases)
     with _tts_teardown_lock:  # another thread's running unload finishes before this warm
         pass
-    result = warm_tts_provider(tts_config)
+    active = vars(_warming).setdefault("homes", {})
+    active[home] = owner
+    try:
+        result = warm_tts_provider(tts_config)
+    finally:
+        # A nested acquisition for this home consumed the slot on its way out.
+        current = active.pop(home, None) is owner
+    if not current:
+        return {**result, "leases": holders}
     with _tts_lease_lock:
         # An unload during the load claimed this owner, but the load left the resource up again.
         if home not in _tts_owners:

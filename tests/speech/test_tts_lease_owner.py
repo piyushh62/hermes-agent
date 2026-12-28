@@ -253,7 +253,7 @@ def test_release_during_warm_still_releases_after_the_warm(monkeypatch, timers):
     monkeypatch.setattr(tts_tool_lifecycle, "_lookup_plugin_provider", lambda name: Provider())
     monkeypatch.setattr(tts_tool, "_load_tts_config", lambda: {"provider": "custom", "keep_warm_seconds": 0})
     tts_tool_lifecycle.acquire_tts_lease("tui:voice-tts")
-    assert calls[-2:] == ["warm-end", "release"]
+    assert calls == ["warm-start", "release", "warm-end", "release"]
     assert tts_tool_lifecycle._tts_owners == {}
 
 
@@ -544,7 +544,10 @@ def test_reentrant_reacquire_skips_only_superseded_owner(
     assert sorted(k for k in tts_tool_lifecycle._tts_owners) == [hermes_home_key(dirs[n]) for n in expected_owners]
 
 
-def test_reentrant_reacquire_and_zero_window_release_does_not_resignal_stale_owner(homes, monkeypatch, timers):
+@pytest.mark.parametrize("during_warm", [False, True])
+def test_reentrant_reacquire_and_zero_window_release_does_not_resignal_stale_owner(
+    homes, monkeypatch, timers, during_warm,
+):
     """If A's release hook reacquires B and immediately releases B with keep_warm_seconds=0, the
     nested teardown already signalled B under its new context; the outer loop must not signal B a
     second time under the stale acquisition context."""
@@ -574,6 +577,9 @@ def test_reentrant_reacquire_and_zero_window_release_does_not_resignal_stale_own
     class PluginB:
         def warm(self):
             events.append(("B:warm", ss.get_secret("B_VER")))
+            if during_warm and ss.get_secret("B_VER") == "old":
+                tts_tool_lifecycle.release_tts_lease("lease-a")
+                tts_tool_lifecycle.release_tts_lease("lease-b")
 
         def release(self):
             events.append(("B:release", ss.get_secret("B_VER")))
@@ -592,8 +598,40 @@ def test_reentrant_reacquire_and_zero_window_release_does_not_resignal_stale_own
             tts_tool_lifecycle.acquire_tts_lease("lease-b")
         finally:
             ss.reset_secret_scope(tok)
-    with as_profile("a"):
-        tts_tool_lifecycle.release_tts_lease("lease-a")
-        tts_tool_lifecycle.release_tts_lease("lease-b")
+    if not during_warm:
+        with as_profile("a"):
+            tts_tool_lifecycle.release_tts_lease("lease-a")
+            tts_tool_lifecycle.release_tts_lease("lease-b")
     assert events == ["A:warm", ("B:warm", "old"), "A:release", ("B:warm", "new"), ("B:release", "new")]
     assert tts_tool_lifecycle._tts_owners == {}
+
+
+def test_concurrent_warm_finishing_after_unload_still_releases(monkeypatch, timers):
+    """A different thread's complete cycle must not swallow a slow warm's final release."""
+    from concurrent.futures import ThreadPoolExecutor
+    from contextvars import copy_context
+
+    started, resume = threading.Event(), threading.Event()
+    events = []
+
+    def warm(cfg):
+        if cfg["slow"]:
+            started.set()
+            assert resume.wait(10)
+            events.append("finished")
+        return {}
+
+    monkeypatch.setattr(tts_tool_lifecycle, "warm_tts_provider", warm)
+    monkeypatch.setattr(tts_tool_lifecycle, "_keep_warm_seconds", lambda: 0)
+    monkeypatch.setattr(tts_tool_lifecycle, "_signal_release", lambda: events.append("release"))
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(copy_context().run, tts_tool_lifecycle.acquire_tts_lease, "slow", {"slow": True})
+        try:
+            assert started.wait(10)
+            tts_tool_lifecycle.release_tts_lease("slow")
+            tts_tool_lifecycle.acquire_tts_lease("fast", {"slow": False})
+            tts_tool_lifecycle.release_tts_lease("fast")
+        finally:
+            resume.set()
+        future.result(timeout=10)
+    assert events == ["release", "release", "finished", "release"]
