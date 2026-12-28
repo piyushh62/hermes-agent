@@ -160,3 +160,16 @@ def test_a_managed_null_override_does_not_block_a_later_pause(tmp_path, monkeypa
     _write(cfg_path, "kanban:\n  max_in_progress: 3\n  max_spawn: 0\n")
     dispatcher.refresh_caps(load_config)
     assert settings.max_spawn == 0
+
+
+def test_ignored_user_caps_cannot_block_managed_refresh(tmp_path, monkeypatch):
+    path = _home(tmp_path, monkeypatch, "kanban:\n  max_in_progress: 7\n")
+    managed = tmp_path / "managed"
+    managed.mkdir()
+    monkeypatch.setenv("HERMES_MANAGED_DIR", str(managed))
+    monkeypatch.setenv("HERMES_IGNORE_USER_CONFIG", "1")
+    _write(managed / "config.yaml", "kanban:\n  max_spawn: 4\n")
+    assert kwd._live_caps(load_config)["max_spawn"] == 4
+    _write(path, "kanban: [")
+    _write(managed / "config.yaml", "kanban:\n  max_spawn: 2\n")
+    assert kwd._live_caps(load_config)["max_spawn"] == 2

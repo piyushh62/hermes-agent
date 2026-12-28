@@ -150,13 +150,16 @@ _LIVE_CAP_PARSERS = {
 def _live_caps(load_config) -> dict:
     """The three caps from a fresh config read; raises ``_UntrustedCapRead`` instead of guessing."""
     from hermes_cli.config import get_config_path, read_raw_config
-    from hermes_cli.config_backend import config_cache_version_or_none
+    from hermes_cli.config_backend import config_cache_version_or_none, user_config_ignored
     from hermes_cli.config_read_errors import FailedConfigRead
-    path = get_config_path()
+
+    # Only check for interleaved writes when the loader uses the user file.
+    path = None if user_config_ignored() else get_config_path()
     try:
-        before = config_cache_version_or_none(path)
-        raw, cfg = read_raw_config(), load_config()
-        after = config_cache_version_or_none(path)
+        before = config_cache_version_or_none(path) if path is not None else None
+        raw = read_raw_config() if path is not None else {}
+        cfg = load_config()
+        after = config_cache_version_or_none(path) if path is not None else None
     except Exception as exc:  # health: allow BLE001 -- load_config can raise OSError/YAML/decode mid-write; the last good caps must keep serving
         raise _UntrustedCapRead(f"cannot load config: {exc}") from exc
     # Two reads: a save landing between them pairs one file's checks with another file's caps.
@@ -165,7 +168,7 @@ def _live_caps(load_config) -> dict:
         raise _UntrustedCapRead("config.yaml changed during the read")
     if isinstance(cfg, FailedConfigRead) or isinstance(raw, FailedConfigRead):
         raise _UntrustedCapRead("config.yaml could not be read")
-    if not raw:
+    if path is not None and not raw:
         raise _UntrustedCapRead("config.yaml is empty")
     kanban_cfg = cfg.get("kanban")
     # The loader ignores a bare ``kanban:`` (a file cut off mid-save), so check the file itself.
