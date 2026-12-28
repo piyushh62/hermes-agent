@@ -229,3 +229,11 @@ describe('Appearance overview artwork on a custom skin', () => {
     expect(artworkSwitch.disabled).toBe(false)
   })
 })
+
+it('previews a user bubble and sample reply on the appearance page', () => {
+  const { getByRole } = renderOverview()
+  const preview = getByRole('group', { name: en.settings.appearance.chatFontPreview })
+
+  expect(preview.textContent).toContain(en.sessionImport.you)
+  expect(preview.textContent).toContain(en.settings.appearance.chatFontSample)
+})

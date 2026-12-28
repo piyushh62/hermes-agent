@@ -15,15 +15,25 @@ function normalizeChatTextScale(value: unknown): ChatTextScale {
 export const $chatTextScale = atom<ChatTextScale>(normalizeChatTextScale(storedString(KEY)))
 
 export function setChatTextScale(value: number): void {
-  $chatTextScale.set(normalizeChatTextScale(value))
+  const next = normalizeChatTextScale(value)
+
+  $chatTextScale.set(next)
+  persistString(KEY, next === DEFAULT_CHAT_TEXT_SCALE ? null : String(next))
 }
 
 // Desktop-local presentation, independent of the window zoom and active profile.
 if (typeof window !== 'undefined') {
+  // A queued event may already be stale. Read the current choice and paint
+  // without echoing the other window's write into preference sync.
+  window.addEventListener('storage', event => {
+    if ((event.key === KEY || event.key === null) && (!event.storageArea || event.storageArea === window.localStorage)) {
+      $chatTextScale.set(normalizeChatTextScale(storedString(KEY)))
+    }
+  })
+
   $chatTextScale.subscribe(value => {
     document.documentElement.style.setProperty('--chat-text-scale', String(value / 100))
     // Relative to the Default preset: the redesign draws its Figma sizes at Default.
     document.documentElement.style.setProperty('--chat-text-scale-relative', String(value / DEFAULT_CHAT_TEXT_SCALE))
-    persistString(KEY, value === DEFAULT_CHAT_TEXT_SCALE ? null : String(value))
   })
 }

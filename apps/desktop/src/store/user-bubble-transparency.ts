@@ -21,10 +21,21 @@ export const $userBubbleTransparency = atom<number>(
 )
 
 export function setUserBubbleTransparency(value: number): void {
-  $userBubbleTransparency.set(clampIntensity(value))
+  const next = clampIntensity(value)
+
+  $userBubbleTransparency.set(next)
+  persistString(KEY, next === TRANSLUCENCY_MIN ? null : String(next))
 }
 
 if (typeof window !== 'undefined') {
+  // A queued event may already be stale. Read the current choice and paint
+  // without echoing the other window's write into preference sync.
+  window.addEventListener('storage', event => {
+    if ((event.key === KEY || event.key === null) && (!event.storageArea || event.storageArea === window.localStorage)) {
+      $userBubbleTransparency.set(clampIntensity(storedString(KEY)))
+    }
+  })
+
   $userBubbleTransparency.subscribe(value => {
     const root = document.documentElement
 
@@ -32,10 +43,8 @@ if (typeof window !== 'undefined') {
     // user who never touched the lever gets byte-identical CSS to before.
     if (value === TRANSLUCENCY_MIN) {
       root.style.removeProperty('--user-bubble-keep')
-      persistString(KEY, null)
     } else {
       root.style.setProperty('--user-bubble-keep', `${TRANSLUCENCY_MAX - value}%`)
-      persistString(KEY, String(value))
     }
   })
 }

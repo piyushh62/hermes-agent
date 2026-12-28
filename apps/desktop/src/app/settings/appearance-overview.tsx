@@ -82,6 +82,16 @@ export function AppearanceOverview({ advanced, search }: AppearanceOverviewProps
               <span className="portal-section-meta">{forHost(pages.savedHere)}</span>
             </div>
           </div>
+          <div
+            aria-label={t.settings.appearance.chatFontPreview}
+            className="flex flex-col gap-2 rounded-(--portal-radius-card) bg-(--ui-editor-surface-background) p-3 text-(length:--conversation-text-font-size)"
+            role="group"
+          >
+            <span className="self-end rounded-(--portal-radius-card) border border-(--dt-user-bubble-border) bg-(--dt-user-bubble) px-3 py-1">
+              {t.sessionImport.you} 👋
+            </span>
+            <span className="self-start">{t.settings.appearance.chatFontSample}</span>
+          </div>
           {/* Color mode, accent and sidebar view as titled rows (HADESK-644); Spacing stays in Layout
               below, since it also sizes every other list. */}
           <SettingsCard>

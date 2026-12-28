@@ -58,3 +58,34 @@ it('publishes the scale relative to the Default preset for the redesign', async 
   expect(Number(root.style.getPropertyValue('--chat-text-scale-relative'))).toBeCloseTo($chatTextScale.get() / fallback)
   setChatTextScale(fallback)
 })
+
+it('paints the latest choices from a sibling window without writing them back', async () => {
+  const bubbleKey = 'hermes.desktop.user-bubble-transparency.v1'
+  const { $userBubbleTransparency } = await import('./user-bubble-transparency')
+  const { $chatTextScale } = await import('./chat-text-scale')
+  const { onPersistenceEvent } = await import('@/lib/storage')
+  const writes: string[] = []
+  const stop = onPersistenceEvent(event => {
+    if (event.op !== 'read') {
+      writes.push(event.key)
+    }
+  })
+
+  try {
+    localStorage.setItem(KEY, '150')
+    localStorage.setItem(bubbleKey, '35')
+    window.dispatchEvent(new StorageEvent('storage', { key: KEY, newValue: '125' }))
+    window.dispatchEvent(new StorageEvent('storage', { key: bubbleKey }))
+    expect($chatTextScale.get()).toBe(150)
+    expect($userBubbleTransparency.get()).toBe(35)
+    expect(document.documentElement.style.getPropertyValue('--user-bubble-keep')).toBe('65%')
+    localStorage.clear()
+    window.dispatchEvent(new StorageEvent('storage', { key: null }))
+    expect($chatTextScale.get()).toBe(110)
+    expect($userBubbleTransparency.get()).toBe(0)
+    expect(document.documentElement.style.getPropertyValue('--user-bubble-keep')).toBe('')
+    expect(writes).toEqual([])
+  } finally {
+    stop()
+  }
+})
