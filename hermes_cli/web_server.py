@@ -545,10 +545,15 @@ async def _plugin_api_runtime_gate(request: Request, call_next):
         or _has_valid_session_token(request)
         or _has_valid_query_token(request, path)
     ):
-        with plugin_request_scope(request.scope):  # a secondary profile's plugins run in its host
-            if await _plugin_api_request_refused(plugin_name):
-                return JSONResponse(status_code=404, content={"detail": "Plugin not found"})
-            hosted = await forward_secondary_plugin_request(request, plugin_name)
+        from hermes_cli.config_backend import ConfigBackendUnavailable
+
+        try:
+            with plugin_request_scope(request.scope):  # a secondary profile's plugins run in its host
+                if await _plugin_api_request_refused(plugin_name):
+                    return JSONResponse(status_code=404, content={"detail": "Plugin not found"})
+                hosted = await forward_secondary_plugin_request(request, plugin_name)
+        except ConfigBackendUnavailable:
+            return JSONResponse(status_code=503, content={"detail": "Configuration unavailable"})
         if hosted is not None:
             return hosted
     return await call_next(request)

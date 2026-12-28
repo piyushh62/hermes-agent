@@ -165,12 +165,14 @@ def _database_has_content(conn: sqlite3.Connection) -> bool:
 def resolve_journal_mode() -> str:
     """The configured ``database.journal_mode`` (``wal`` default; ``delete`` for filesystems without WAL-safe
     durability: macOS virtiofs, NFS, SMB). Invalid values fail safe to ``wal``."""
+    from hermes_cli.config_backend import ConfigBackendUnavailable
+
     try:
         from hermes_cli.config import load_config_readonly
         from hermes_cli.config_schema import DatabaseSection
 
         return DatabaseSection.from_config(load_config_readonly()).journal_mode
-    except Exception:  # health: allow BLE001 -- an unreadable config means the WAL default
+    except (Exception, ConfigBackendUnavailable):  # health: allow BLE001 -- an unreadable config means the WAL default
         return "wal"
 
 
