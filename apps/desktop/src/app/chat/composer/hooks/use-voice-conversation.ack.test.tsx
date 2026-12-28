@@ -9,11 +9,16 @@ import type { MicRecording } from './use-mic-recorder'
 import { useVoiceConversation } from './use-voice-conversation'
 
 const mocks = vi.hoisted(() => ({
+  config: vi.fn(async (): Promise<unknown> => null),
   playSpeechText: vi.fn(async (_text: string, _options: unknown) => true),
   startThinkingSound: vi.fn(),
   stopThinkingSound: vi.fn()
 }))
 
+vi.mock('@/lib/voice-client-direct', async importOriginal => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  fetchVoiceClientConfigFor: mocks.config
+}))
 vi.mock('@/lib/voice-barge-in', () => ({ monitorSpeechDuringPlayback: () => vi.fn() }))
 vi.mock('@/lib/voice-playback', () => ({
   markVoicePlaybackInterrupted: vi.fn(),
@@ -88,6 +93,7 @@ const ackCalls = () => mocks.playSpeechText.mock.calls.map(([text]) => text)
 beforeEach(() => {
   $autoSpeakReplies.set(true)
   vi.clearAllMocks()
+  mocks.config.mockReset()
   tool = null
   reply = null
 })
@@ -98,6 +104,16 @@ afterEach(() => {
 })
 
 describe('useVoiceConversation spoken acknowledgement', () => {
+  it('speaks the configured voice language over the English UI and STT language', async () => {
+    mocks.config.mockResolvedValue({
+      stt: { mode: 'direct', language: 'en' },
+      tts: { mode: 'direct', extra_body: { lang_code: 'es-MX' } }
+    })
+    await thinkingTurn()
+    tool = 'web_search'
+    await waitFor(() => expect(ackCalls()).toEqual(['Lo compruebo ahora.']))
+  })
+
   it('says a short line once when a tool starts before any reply text', async () => {
     await thinkingTurn()
     tool = 'web_search'

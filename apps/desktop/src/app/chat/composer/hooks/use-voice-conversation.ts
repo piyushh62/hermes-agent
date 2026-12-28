@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { OwnerScope } from '@/api/client'
 import { type ResolvedOwner, resolveOwnerNow } from '@/hermes'
 import { useI18n } from '@/i18n'
+import { isBundledLocale, TRANSLATIONS } from '@/i18n/catalog'
 import { IncrementalSpeechSentenceBuffer } from '@/lib/speech-text'
 import { syncSttLease, VOICE_INPUT_LEASE } from '@/lib/stt-lease'
 import { startThinkingSound, stopThinkingSound } from '@/lib/thinking-sound'
@@ -97,6 +98,7 @@ interface VoiceConversationOptions {
  * request's decode budget (#105955).
  */
 interface Conversation {
+  spokenCopy?: VoiceCopy
   owner: ResolvedOwner
   /** This call talks back; false only once the agent reports it has no usable voice. */
   speaks: boolean
@@ -217,7 +219,7 @@ const replyAudible = () => isVoiceReplyAudible()
 /** A call always talks back ("Read replies aloud" governs typed chats only, Teknium ruling). Only
  *  an agent with no usable voice (text_to_speech unavailable) turns this call text-only, and the
  *  call says so once, with the fix one click away, never a silently text-only call. */
-function whenCallCannotSpeak(call: { current: Conversation | null }): void {
+function prepareCallVoice(call: { current: Conversation | null }, fallback: VoiceCopy): void {
   const conversation = call.current
 
   if (!conversation) {
@@ -226,12 +228,41 @@ function whenCallCannotSpeak(call: { current: Conversation | null }): void {
 
   void fetchVoiceClientConfigFor(conversation.owner)
     .then(config => {
-      if (call.current === conversation && config?.tts.available === false) {
+      if (call.current !== conversation) {
+        return
+      }
+      if (config?.tts.available === false) {
         conversation.speaks = false
         reportVoiceSpeechUnavailable(conversation.owner)
+
+        return
+      }
+
+      // Keep UI errors in the UI language. Only spoken lines follow the call.
+      const tts = config?.tts?.mode === 'direct' ? config.tts.extra_body?.lang_code : null
+      const stt = config?.stt?.mode === 'direct' ? config.stt.language : null
+
+      for (const hint of [tts, stt]) {
+        if (typeof hint !== 'string') {
+          continue
+        }
+        const tag = hint.trim().toLowerCase().replaceAll('_', '-')
+        const locale = /^zh-(hant|tw|hk|mo)\b/.test(tag) ? 'zh-hant' : tag.split('-')[0]
+
+        if (isBundledLocale(locale)) {
+          conversation.spokenCopy = TRANSLATIONS[locale].notifications.voice
+          break
+        }
       }
     })
     .catch(() => undefined)
+    .then(() => {
+      if (call.current === conversation && conversation.speaks) {
+        const copy = conversation.spokenCopy ?? fallback
+
+        void warmVoiceAcks([copy.ackCode, copy.ackDefault, copy.ackWeb], conversation.owner, { fresh: true })
+      }
+    })
 }
 
 export function useVoiceConversation({
@@ -349,18 +380,23 @@ export function useVoiceConversation({
   // (lib/voice-acknowledgement.ts). Played through the normal playback layer,
   // so barge-in and the echo guard see it like reply audio.
   // The lines are pre-synthesized at start() and played from memory (lib/voice-ack-cache.ts).
-  const ackCopy = () => ({ code: voiceCopy.ackCode, default: voiceCopy.ackDefault, web: voiceCopy.ackWeb })
+  const spokenCopy = () => conversationRef.current?.spokenCopy ?? voiceCopy
+  const ackCopy = () => {
+    const copy = spokenCopy()
 
-  const progressCopy = () => voiceProgressCopy(voiceCopy)
+    return { code: copy.ackCode, default: copy.ackDefault, web: copy.ackWeb }
+  }
+
+  const progressCopy = () => voiceProgressCopy(spokenCopy())
 
   // Every cached line: the acknowledgements, the long-tool progress lines and the steer confirm.
-  const ackLines = () => [...Object.values(ackCopy()), ...Object.values(progressCopy()).flat(), voiceCopy.ackSteer]
+  const ackLines = () => [...Object.values(ackCopy()), ...Object.values(progressCopy()).flat(), spokenCopy().ackSteer]
 
   const { gate: ackGate, $phase: $ackPhase } = useVoiceAcknowledgement({
     activeTool: () => activeToolLabel?.() ?? null,
     copy: ackCopy,
     progressCopy,
-    steerCopy: () => voiceCopy.ackSteer,
+    steerCopy: () => spokenCopy().ackSteer,
     hasReplyText: () => responseIdRef.current !== null || pendingResponse() !== null,
     speak: text => speakVoiceAck(text, ownerRef.current, ackLines(), timing, beginSpokenLine?.() ?? null)
   })
@@ -1480,8 +1516,7 @@ export function useVoiceConversation({
     conversationRef.current = { owner, speaks: true, warmup: Promise.resolve() }
     stopPendingRef.current = false
     listener.probeStreaming(owner)
-    whenCallCannotSpeak(conversationRef)
-    void warmVoiceAcks([voiceCopy.ackCode, voiceCopy.ackDefault, voiceCopy.ackWeb], owner, { fresh: true })
+    prepareCallVoice(conversationRef, voiceCopy)
 
     pendingStartRef.current = true
     await startListening()
@@ -1492,11 +1527,7 @@ export function useVoiceConversation({
     onFatalError,
     onTranscribeAudio,
     startListening,
-    voiceCopy.ackCode,
-    voiceCopy.ackDefault,
-    voiceCopy.ackWeb,
-    voiceCopy.configureSpeechToText,
-    voiceCopy.unavailable
+    voiceCopy
   ])
 
   const end = useCallback(async () => {
