@@ -405,13 +405,25 @@ it.each(['header', 'sidebar'].flatMap(entry => ['empty', 'another room', 'peer u
     const more = (await screen.findByRole('button', { name: words.moreActions })) as HTMLButtonElement
     await waitFor(() => expect(more.disabled).toBe(false))
     fireEvent.keyDown(more, { key: 'Enter' })
-    fireEvent.click(await screen.findByRole('menuitem', { name: words.deleteGroupChat }))
+    // The header can refresh its room while the portalled menu opens.
+    // Resolve the live item after it is actionable, then let the close settle.
+    const item = await waitFor(() => {
+      const action = screen.getByRole('menuitem', { name: words.deleteGroupChat })
+
+      expect(action.getAttribute('aria-disabled')).not.toBe('true')
+      expect(action.hasAttribute('data-disabled')).toBe(false)
+
+      return action
+    })
+
+    await act(async () => { fireEvent.click(item) })
   } else {
     fireEvent.contextMenu(await screen.findByRole('button', { name: 'Team' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Disband' }))
   }
 
-  const confirm = within(await screen.findByRole('dialog')).getByRole('button', { name: 'Disband' })
+  const confirm = await waitFor(() => within(screen.getByRole('dialog')).getByRole('button', { name: 'Disband' }),
+    { timeout: 5000 })
   await act(async () => { fireEvent.click(confirm) })
 
   if (answer !== 'matching') {
