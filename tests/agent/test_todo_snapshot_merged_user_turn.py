@@ -165,3 +165,16 @@ def test_timestamped_gateway_snapshot_refresh_keeps_only_the_followup_and_curren
         _fold_todo_snapshot(agent, replay)
         assert replay[-1]["content"].count(TODO_INJECTION_HEADER) == 1
         assert "follow up" in replay[-1]["content"]
+
+
+def test_todo_refresh_preserves_model_only_restatement():
+    from session_rules.turns import _INFLIGHT_TASK_REPLAY_HEADER
+
+    agent = _agent()
+    row = {"role": "user", "content": "Latest steer",
+           "api_content": _INFLIGHT_TASK_REPLAY_HEADER + "\nOriginal request\n\nLatest steer"}
+    for _ in range(2):
+        _fold_todo_snapshot(agent, [row])
+        assert "Original request" not in row["content"]
+        assert row["api_content"].count("Original request") == 1
+        assert row["api_content"].count(TODO_INJECTION_HEADER) == 1

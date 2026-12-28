@@ -707,6 +707,16 @@ def _run_summary_dispatch(
     return compressed
 
 
+def _rewrite_todo_row(row: dict, content: Any, suffix: str = "") -> None:
+    """Refresh the model-only turn replay too, without reviving unrelated stale sidecars."""
+    from session_rules.turns import _INFLIGHT_TASK_REPLAY_HEADER
+
+    replay = row.get("api_content")
+    _replace_message_content(row, content)
+    if isinstance(replay, str) and _INFLIGHT_TASK_REPLAY_HEADER in replay:
+        row["api_content"] = _strip_stale_todo_snapshot(replay) + suffix
+
+
 def _fold_todo_snapshot(agent: Any, compressed: list) -> None:
     """Strip stale todo snapshots from ``compressed`` and fold the live one in (in place)."""
     todo_snapshot = agent._todo_store.format_for_injection()
@@ -737,7 +747,7 @@ def _fold_todo_snapshot(agent: Any, compressed: list) -> None:
                     agent._repair_message_sequence(compressed)
             else:
                 strip_stale_todo_snapshot_from_merge_prefix(_todo_message)
-                _replace_message_content(_todo_message, _todo_stripped)
+                _rewrite_todo_row(_todo_message, _todo_stripped)
                 # No longer todo-only scaffolding; other synthetic flags stay authoritative and
                 # _is_real_user_message() recomputes provenance from content + flags.
                 _todo_message.pop("_todo_snapshot_synthetic", None)
@@ -770,7 +780,7 @@ def _fold_todo_snapshot(agent: Any, compressed: list) -> None:
             _probe["content"] = _stripped
             if _is_real_user_message(_probe):
                 _snapshot_text = f"\n\n{todo_snapshot}" if isinstance(_stripped, str) and _stripped else todo_snapshot
-                _replace_message_content(_tail, _append_text_to_content(_stripped, _snapshot_text))
+                _rewrite_todo_row(_tail, _append_text_to_content(_stripped, _snapshot_text), _snapshot_text)
                 merged = True
             elif (
                 _stripped != _tail.get("content") and not _message_text({"role": "user", "content": _stripped}).strip()
