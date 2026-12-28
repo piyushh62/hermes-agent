@@ -356,6 +356,17 @@ fi
 # bricking the gateway. On-demand dependency installs go to PM generations
 # under $HERMES_HOME/installs, never into this tree.
 
+# A root-run PM build can create private parents that block access even
+# after their children are repaired. Never recurse into unrelated caches or logs.
+for parent in cache logs; do
+    dir="$HERMES_HOME/$parent"
+    if [ -d "$dir" ] && ! refuse_symlinked_path "chown" "$dir" &&
+        [ "$(stat -c %u "$dir" 2>/dev/null)" = 0 ]; then
+        chown -h hermes:hermes "$dir" 2>/dev/null ||
+            echo "[stage2] Warning: cannot repair ownership of $dir"
+    fi
+done
+
 # Trees the uid-hermes runtime must write that a root-run Hermes command leaves root-owned
 # (`docker exec` with HERMES_DOCKER_EXEC_AS_ROOT=1, `docker run --entrypoint` naming the venv
 # binary). Healed on every boot, not only when $HERMES_HOME itself is mis-owned (needs_chown
@@ -369,7 +380,7 @@ fi
 #   platforms/pairing  0600 root-owned approvals leave approved users unauthorized (#10270)
 #   pairing            the legacy pairing location
 # A correctly owned tree costs one read-only walk; rootless containers warn and continue.
-for sub in profiles cron installs cache/uv platforms/pairing pairing; do
+for sub in profiles cron installs cache/uv cache/partials logs/update_receipts tools environments platforms/pairing pairing; do
     if [ -d "$HERMES_HOME/$sub" ] && tree_has_non_hermes_owner "$HERMES_HOME/$sub"; then
         chown_hermes_tree "$HERMES_HOME/$sub"
     fi

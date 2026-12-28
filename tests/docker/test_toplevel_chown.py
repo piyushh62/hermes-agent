@@ -16,6 +16,8 @@ from pathlib import Path
 
 import subprocess
 
+import pytest
+
 from tests.docker.conftest import (
     docker_exec,
     docker_exec_sh,
@@ -231,3 +233,21 @@ def test_symlinked_allowlisted_file_not_chowned(
                 tmp_path.rmdir()
             except OSError:
                 pass
+
+
+@pytest.mark.parametrize("relative", ["cache/partials", "cache/uv", "logs/update_receipts", "tools", "environments"])
+def test_pm_state_survives_root_command(built_image, container_name, relative):
+    start_container(built_image, container_name)
+    path = f"/opt/data/{relative}"
+    parent = path.rsplit("/", 1)[0]
+    setup = f"mkdir -p {path} && touch {path}/probe && chown root:root {path} {path}/probe && " \
+            f"chmod 0700 {path} && chmod 0600 {path}/probe"
+    if parent != "/opt/data":
+        setup += f" && chown root:root {parent} && chmod 0700 {parent} && touch {parent}/unrelated"
+    result = docker_exec_sh(container_name, setup, user="root", timeout=10)
+    assert result.returncode == 0, result.stderr
+    restart_container(container_name)
+    result = docker_exec_sh(container_name, f": >> {path}/probe && touch {path}/new", timeout=10)
+    assert result.returncode == 0, result.stderr
+    if parent != "/opt/data":
+        assert docker_exec_sh(container_name, f"stat -c %u {parent}/unrelated", timeout=5).stdout.strip() == "0"
