@@ -199,3 +199,33 @@ def test_a_data_only_uninstall_keeps_the_snapshots_live_processes_import(loader,
 
     assert not failures and not (home / "notes.md").exists()
     assert (root / "pkg" / "lazy.py").is_file()
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="requires fork")
+def test_parent_exit_preserves_snapshot_until_fork_exits(loader):
+    reload, hooks = loader
+    root = reload._new_root()
+    module = root / "lazy.py"
+    module.write_text("answer = 42")
+    reader, writer = os.pipe()
+    pid = os.fork()
+    if pid == 0:
+        os.close(writer)
+        try:
+            os.read(reader, 1)
+            ok = module.read_text() == "answer = 42"
+        except OSError:
+            ok = False
+        os._exit(0 if ok else 1)
+
+    os.close(reader)
+    try:
+        release, args = hooks.pop()
+        release(*args)
+        reload._new_root()  # A concurrent sweep must also leave it alone.
+    finally:
+        os.close(writer)
+        _, status = os.waitpid(pid, 0)
+    assert status == 0
+    reload._new_root()
+    assert not root.exists()

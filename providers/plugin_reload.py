@@ -105,8 +105,14 @@ def _release_root(root: Path, owner_fd: int | None, creator_pid: int) -> None:
     if os.getpid() != creator_pid:
         return
     if owner_fd is not None:
-        with contextlib.suppress(OSError):
+        try:
             os.close(owner_fd)
+            # A fork may still hold the inherited open file description.
+            # Leave its snapshot for a later sweep after the last close.
+            if not _owner_gone(root):
+                return
+        except OSError:
+            return
     shutil.rmtree(long_root(root), ignore_errors=True)
 
 
