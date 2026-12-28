@@ -18,7 +18,6 @@ import os
 import shutil
 import time
 from contextlib import closing
-from functools import lru_cache
 from datetime import datetime, timezone, UTC
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -117,11 +116,9 @@ _CGROUP_ROOT = Path("/sys/fs/cgroup")
 _OOM_WINDOW_S = 900.0
 
 
-@lru_cache(maxsize=1)
 def _cgroup_v2_events_path() -> Optional[Path]:
     """This process's cgroup v2 ``memory.events``, or ``None`` without a unified-hierarchy entry.
-    Resolved once per process, not per heartbeat: a supervised gateway is not moved between
-    cgroups, and one that is keeps sampling its first cgroup's counters."""
+    Resolve membership per sample: a supervisor can move a running gateway."""
     try:
         from gateway.cgroup_cleanup import _own_cgroup_path
 
@@ -195,11 +192,13 @@ def _oom_kill_scope(prior: Any) -> Optional[str]:
     now = sample_oom_kills()
     if prior["boot_id"] != now.get("boot_id"):
         return None  # a reboot reset the counters; nothing to compare
-    same_cgroup = type(prior.get("cgroup_id")) is int and prior.get("cgroup_id") == now.get("cgroup_id")
-    key, source = ("cgroup_oom_kills", "cgroup") if same_cgroup else ("host_oom_kills", "host")
-    before, after = prior.get(key), now.get(key)
-    if type(before) is int and type(after) is int and after > before:
-        return source
+    def valid(key: str) -> bool:
+        return all(type(sample.get(key)) is int and sample[key] >= 0 for sample in (prior, now))
+
+    if valid("cgroup_id") and prior["cgroup_id"] == now["cgroup_id"] and valid("cgroup_oom_kills"):
+        return "cgroup" if now["cgroup_oom_kills"] > prior["cgroup_oom_kills"] else None
+    if valid("host_oom_kills") and now["host_oom_kills"] > prior["host_oom_kills"]:
+        return "host"
     return None
 
 

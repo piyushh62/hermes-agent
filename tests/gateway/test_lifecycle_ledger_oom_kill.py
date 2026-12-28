@@ -54,7 +54,6 @@ class _Kernel:
         if host is not None:
             self.vmstat.write_text(_VMSTAT.format(n=host), encoding="utf-8")
         self.self_cgroup.write_text(cgroup_line, encoding="utf-8")
-        lifecycle_ledger._cgroup_v2_events_path.cache_clear()  # a new membership: as if another process
         if cgroup is not None:
             self.events.write_text(_EVENTS.format(n=cgroup), encoding="utf-8")
 
@@ -68,9 +67,7 @@ class _Kernel:
 
 @pytest.fixture
 def kernel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    lifecycle_ledger._cgroup_v2_events_path.cache_clear()
     yield _Kernel(tmp_path / "kernel", monkeypatch)
-    lifecycle_ledger._cgroup_v2_events_path.cache_clear()
 
 
 def _died_with_heartbeat(home: Path, oom: dict | None, *, heartbeat_pid: int = _DEAD_PID, age_s: float = 5.0,
@@ -301,7 +298,6 @@ def test_non_utf8_cgroup_path_still_records_the_unclean_exit(tmp_path: Path, ker
     kernel.set(host=7, cgroup=2)
     _died_with_heartbeat(tmp_path, sample_oom_kills())
     kernel.self_cgroup.write_bytes(b"0::/system.slice/hermes-\xff.service\n")
-    lifecycle_ledger._cgroup_v2_events_path.cache_clear()
 
     assert cgroup_cleanup._own_cgroup_path() == "/system.slice/hermes-\udcff.service"
     evidence = record_startup(home=tmp_path)
@@ -325,3 +321,19 @@ def test_a_failing_oom_enrichment_keeps_the_unclean_verdict(tmp_path: Path, kern
     assert evidence is not None and evidence["prior_pid"] == _DEAD_PID and "oom_kill_seen" not in evidence
     sentinel = json.loads(get_lifecycle_sentinel_path(tmp_path).read_text(encoding="utf-8"))
     assert sentinel["prior_unclean_exit"] is True
+
+
+@pytest.mark.parametrize("broken", [None, True, "2", -1])
+def test_partial_cgroup_sample_still_compares_host(kernel, broken):
+    kernel.set(host=7, cgroup=2)
+    prior = sample_oom_kills()
+    prior["cgroup_oom_kills"] = broken
+    kernel.set(host=8, cgroup=3)
+    assert lifecycle_ledger._oom_kill_scope(prior) == "host"
+
+
+def test_sampler_follows_changed_membership(kernel):
+    kernel.set(host=7, cgroup=2)
+    assert sample_oom_kills()["cgroup_oom_kills"] == 2
+    kernel.self_cgroup.write_text("0::/different.slice\n", encoding="utf-8")
+    assert "cgroup_oom_kills" not in sample_oom_kills()
