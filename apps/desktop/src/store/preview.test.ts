@@ -9,6 +9,7 @@ import type { SessionInfo } from '@/types/hermes'
 import { $browserPages, noteBrowserPage } from './browser-pages'
 import { $rightRailActiveTabId, selectRightRailTab } from './layout'
 import {
+  $previewReveal,
   $previewServerRestart,
   $previewServerRestartStatus,
   $previewTabs,
@@ -155,6 +156,12 @@ describe('preview store', () => {
       dropPreviewTabsForProfile('browser-a')
       dropPreviewTabsForProfile('browser-b')
     }
+  })
+
+  it('requests a pane reveal for a fresh blank Browser tab', () => {
+    const seq = $previewReveal.get()?.seq ?? 0
+    newBrowserTab()
+    expect($previewReveal.get()).toEqual({ id: $previewTabs.get()[0].id, seq: seq + 1 })
   })
 
   it('ignores a late page commit for a closed Browser tab', () => {

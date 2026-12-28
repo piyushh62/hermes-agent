@@ -1662,7 +1662,7 @@ export function toggleBrowserTab() {
 }
 
 /** Another Browser, always — the strip's "+". */
-export function newBrowserTab() {
+function createAndSelectBrowserTab() {
   const id = mintBrowserTabId()
 
   recordFeatureUse('browser_pane')
@@ -1672,6 +1672,12 @@ export function newBrowserTab() {
   ])
   noteExplicitPreviewOpen(id)
   selectRightRailTab(id)
+  return id
+}
+
+export function newBrowserTab() {
+  const id = createAndSelectBrowserTab()
+  $previewReveal.set({ id, seq: ($previewReveal.get()?.seq ?? 0) + 1 })
 }
 
 /** A link's "Open in in-app browser": a NEW Browser tab, like a browser's
@@ -1681,7 +1687,7 @@ export function newBrowserTab() {
  *  replace the page already open. The fresh tab is the active Browser, so the
  *  open lands in it. */
 export function openUrlInNewBrowserTab(url: string, label: string) {
-  newBrowserTab()
+  createAndSelectBrowserTab()
   openPreview({ kind: 'url', label, source: url, url })
 }
 
