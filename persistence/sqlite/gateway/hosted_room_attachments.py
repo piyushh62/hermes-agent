@@ -813,11 +813,18 @@ class SQLiteHostedRoomAttachmentRepository:
             ids = attachment_ids
             owner = _owner_event(conn, room_id, event_id)
             if owner is not None:
-                published_ids = {
-                    item.get("attachment_id")
-                    for item in json.loads(owner["payload_json"]).get("attachments", [])
-                    if isinstance(item, Mapping)
-                }
+                # A corrupt event cannot prove that it is safe to undo publication.
+                try:
+                    payload = json.loads(owner["payload_json"])
+                    entries = payload.get("attachments", []) if isinstance(payload, dict) else None
+                    if not isinstance(entries, list) or not all(
+                        isinstance(item, Mapping) and isinstance(item.get("attachment_id"), str)
+                        for item in entries
+                    ):
+                        raise ValueError("invalid attachment list")
+                    published_ids = {item["attachment_id"] for item in entries}
+                except (TypeError, ValueError, RecursionError) as exc:
+                    raise PermanentStoreError("unreadable owner event attachments") from exc
                 ids = [
                     value for value in ids if value not in published_ids
                 ]
