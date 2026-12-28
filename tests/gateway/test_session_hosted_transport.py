@@ -467,3 +467,25 @@ def test_room_approval_skips_ref_less_owner_transport(tmp_path):
     assert approve(service, session_id='sid', request_id='r', choice='once')['status'] == 'resolved'
     with pytest.raises(AuthorityRefusal, match='permission_denied'):
         approve(service, session_id='unknown', request_id='r', choice='once')
+
+
+@pytest.mark.parametrize("raw", [b"{", b"\xff", b"null", b"[]", b"42", b"[" * 5000])
+def test_malformed_control_owner_reply_is_a_refusal(monkeypatch, tmp_path, raw):
+    import os
+    from unittest.mock import MagicMock
+
+    from gateway.session_hosted_transport import owner_request
+    from persistence.core.errors import AuthorityRefusal
+
+    home = tmp_path.resolve()
+    endpoint = SimpleNamespace(profile_id=str(home))
+    ready = SimpleNamespace(state="ready", endpoint=endpoint)
+    monkeypatch.setattr("hermes_cli.gateway_runtime.discover_gateway_endpoint", lambda *a, **kw: ready)
+    monkeypatch.setattr("hermes_cli.gateway_runtime.control_home_for", lambda *a: home)
+    if os.name == "nt":
+        monkeypatch.setattr("gateway.runtime_bootstrap_windows.query_runtime_control", lambda *a: raw)
+    else:
+        monkeypatch.setattr("hermes_cli.gateway_runtime_discovery.connect_private", MagicMock())
+        monkeypatch.setattr("gateway.control_socket._read_response_line", lambda *a: raw)
+    with pytest.raises(AuthorityRefusal, match="runtime_draining"):
+        owner_request(home, "probe", {})
