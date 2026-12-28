@@ -675,7 +675,9 @@ def _repair_found_home(home: Path) -> None:
 
 def _mkdir_below_home(home: Path, path: Path) -> None:
     """Create *path* leaf first, its missing parents likewise, never *home* itself."""
-    from hermes_dir_acl import make_user_dir
+    from hermes_dir_acl import make_elevated_descendant, make_user_dir
+    if make_elevated_descendant(home, path):
+        return
     try:
         make_user_dir(path, exist_ok=True)
     except FileNotFoundError:

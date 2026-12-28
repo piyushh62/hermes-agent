@@ -482,6 +482,25 @@ class TestMkdirBoundaryElevatedGrantSelection:
         mkdir_under_hermes_home(home)
         assert fired and not home.exists() and granted == [home]
 
+    def test_missing_chain_is_verified_once(self, profile_env, granted, monkeypatch):
+        import hermes_dir_acl
+        from hermes_constants import mkdir_under_hermes_home
+
+        home = create_profile("worker", no_alias=True, no_skills=True)
+        self._forget_creation(granted)
+        leaf = home / "first" / "second" / "third" / "fourth"
+        walks = []
+        real = hermes_dir_acl._components_below_home
+
+        def record(path):
+            walks.append(path)
+            return real(path)
+
+        monkeypatch.setattr(hermes_dir_acl, "_components_below_home", record)
+        mkdir_under_hermes_home(leaf)
+        assert walks == [leaf]
+        assert granted == [leaf.parents[2], leaf.parents[1], leaf.parent, leaf]
+
     def test_existing_ancestors_are_not_granted_on_the_way_to_the_leaf(self, profile_env, granted):
         from hermes_constants import mkdir_under_hermes_home
 
@@ -507,20 +526,19 @@ class TestMkdirBoundaryElevatedGrantSelection:
 
     @pytest.mark.parametrize("racer", ["dir", "file"])
     def test_a_leaf_created_after_its_parent_still_goes_through_mkdir(self, profile_env, granted, monkeypatch, racer):
-        import hermes_constants
         from hermes_constants import mkdir_under_hermes_home
 
         home = create_profile("worker", no_alias=True, no_skills=True)
         self._forget_creation(granted)
         leaf = home / "new" / "leaf"
-        real = hermes_constants._mkdir_below_home
+        real = Path.mkdir
 
-        def parent_then_race(h, path):
-            real(h, path)
+        def parent_then_race(path, *args, **kwargs):
+            real(path, *args, **kwargs)
             if path == leaf.parent:
                 leaf.mkdir() if racer == "dir" else leaf.write_text("x", encoding="utf-8")
 
-        monkeypatch.setattr(hermes_constants, "_mkdir_below_home", parent_then_race)
+        monkeypatch.setattr(Path, "mkdir", parent_then_race)
         if racer == "file":
             with pytest.raises(FileExistsError):
                 mkdir_under_hermes_home(leaf)

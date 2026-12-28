@@ -688,6 +688,28 @@ def _identity(path: Path) -> tuple[Path, int, int] | None:
     return path, st.st_dev, st.st_ino
 
 
+def make_elevated_descendant(home: Path, target: Path) -> bool:
+    """Create a plain descendant without ever creating the named home.
+
+    Return False for the ordinary leaf-first walk. Elevated callers inspect
+    the chain once and verify it again as a whole before granting access.
+    """
+    if not process_is_elevated() or os.pardir in target.parts:
+        return False
+    if target == home or home not in target.parents:
+        raise ValueError("expected a strict descendant")
+    missing = []
+    probe = target
+    while probe != home and not probe.exists():
+        missing.append(probe)
+        probe = probe.parent
+    directories = list(reversed(missing)) or [target]
+    for directory in directories:
+        directory.mkdir(exist_ok=True)
+    _grant_dirs(target, directories, fresh=set(missing))
+    return True
+
+
 def make_user_dir(path: str | Path, mode: int = 0o777, *, parents: bool = False, exist_ok: bool = False,
                   elevated: bool | None = None) -> Path:
     """``Path.mkdir`` (same arguments and defaults) that keeps an elevated Windows creation usable
