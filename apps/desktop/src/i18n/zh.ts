@@ -3521,6 +3521,8 @@ export const zhOverrides = {
     row: {
       pin: '置顶',
       unpin: '取消置顶',
+      pinFailed: '无法置顶会话',
+      unpinFailed: '无法取消置顶会话',
       markUnread: '标记为未读',
       markRead: '标记为已读',
       unreadFailed: '无法更新未读状态',
@@ -3889,6 +3891,7 @@ export const zhOverrides = {
   },
 
   statusStack: {
+    rosterDelayed: seconds => `子代理更新延迟 · ${seconds} 秒`,
     hideStack: '隐藏状态面板',
     showStack: '显示状态面板',
     agents: '代理',
@@ -4851,7 +4854,6 @@ export const zhOverrides = {
       processingPrompt: '正在处理提示词',
       waitingForModel: model => `正在等待 ${model}`,
       waitingForResponse: '正在等待回复',
-      waitingFirstToken: model => `正在等待 ${model} · 首个词元`,
       waitingSlowModel: model => `正在等待 ${model} · 耗时较平时更长`,
       waitingSlowResponse: '耗时较平时更长',
       stillThinking: '仍在思考',
