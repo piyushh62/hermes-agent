@@ -179,6 +179,8 @@ The TUI auto-detects light terminals and swaps to the light theme accordingly. D
 2. `COLORFGBG` env var — the classic "what's my background color?" hint used by xterm-derived terminals.
 3. Terminal background probe via OSC 11 — works on modern terminals (Ghostty, Warp, iTerm2, WezTerm, Kitty) that don't set `COLORFGBG`.
 
+The probe runs again when the terminal window regains focus, and whenever a terminal that supports color-scheme notifications (DEC mode 2031) reports a dark/light switch. If you change the terminal or system appearance mid-session, the TUI follows it without a restart. Inside tmux it can only follow the background color tmux reports, and tmux 3.4 keeps reporting the one from when it attached. A `HERMES_TUI_THEME` / `display.tui_theme` pin still wins.
+
 If you want the light theme permanently regardless of terminal:
 
 ```bash
@@ -299,7 +301,7 @@ See [Sessions](sessions.mdx) for lifecycle, search, compression, and export.
 
 ## How the TUI talks to its gateway
 
-By default the TUI attaches to the agent's shared gateway, the same process that serves `hermes chat`, the Desktop app and your messaging platforms. When no gateway is running, the TUI starts one; a gateway started this way stops itself after it has been idle for a while. The TUI connects to it over a local WebSocket (`/api/ws`) that speaks the `hermes-gateway-v1` protocol, with a single-use ticket from the attach step. There is nothing to configure. Other local programs attach the same way with [`hermes gateway attach --json`](../reference/cli-commands.md#local-runtime-discovery-and-startup).
+By default the TUI attaches to the agent's shared gateway, the same process that serves `hermes chat`, the Desktop app and your messaging platforms. When no gateway is running, the TUI starts one; a gateway started this way stops itself after it has been idle for a while. It also [keeps the environment of the shell that started it](configuration.mdx#gateway-starting-shell). The TUI connects to it over a local WebSocket (`/api/ws`) that speaks the `hermes-gateway-v1` protocol, with a single-use ticket from the attach step. There is nothing to configure. Other local programs attach the same way with [`hermes gateway attach --json`](../reference/cli-commands.md#local-runtime-discovery-and-startup).
 
 You may see a `HERMES_TUI_GATEWAY_URL` env var referenced in the codebase or logs. This is an **internal wiring detail of the web dashboard**, not a user-facing remote-attach knob. When you open the dashboard's "Chat" tab (`hermes dashboard` → `/chat`), the dashboard's web server spawns an embedded TUI child process and injects `HERMES_TUI_GATEWAY_URL` so that child attaches to the dashboard's own in-process `tui_gateway` over a loopback WebSocket (`/api/ws`). That endpoint lives in the dashboard server (`hermes_cli/web_server.py`) and is bound to that process's lifetime and auth.
 

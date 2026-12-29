@@ -4076,6 +4076,8 @@ export const frOverrides = {
     row: {
       pin: 'Épingler',
       unpin: 'Désépingler',
+      pinFailed: 'Impossible d’épingler la session',
+      unpinFailed: 'Impossible de désépingler la session',
       markUnread: 'Marquer comme non lue',
       markRead: 'Marquer comme lue',
       unreadFailed: "Impossible de mettre à jour l'état de lecture",
@@ -4450,6 +4452,7 @@ export const frOverrides = {
     }
   },
   statusStack: {
+    rosterDelayed: seconds => `Mises à jour des sous-agents retardées · ${seconds} s`,
     hideStack: 'Masquer la pile d’état',
     showStack: 'Afficher la pile d’état',
     agents: 'Agents',
@@ -5460,7 +5463,6 @@ export const frOverrides = {
       processingPrompt: "Traitement de l'invite",
       waitingForModel: model => `En attente de ${model}`,
       waitingForResponse: 'En attente de réponse',
-      waitingFirstToken: model => `En attente de ${model} · premier jeton`,
       waitingSlowModel: model => `En attente de ${model} · plus long que d’habitude`,
       waitingSlowResponse: 'Plus long que d’habitude',
       stillThinking: 'Toujours en réflexion',
