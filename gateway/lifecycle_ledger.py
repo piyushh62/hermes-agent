@@ -12,6 +12,10 @@ clean exit path.  Best-effort: forensics must never affect the lifecycle.
 from __future__ import annotations
 
 import json
+from gateway.memory_evidence import (
+    CRITICAL_AVAILABLE_FRACTION, CRITICAL_AVAILABLE_KIB, parse_iso, read_json,
+    sample_memory as sample_memory, sample_oom_kills, sample_pressure_stall as sample_pressure_stall,
+)
 import logging
 import math
 import os
@@ -46,114 +50,9 @@ def _now_iso() -> str:
     return datetime.now(UTC).isoformat()
 
 
-def _proc_fields(path: str, wanted: dict[str, str]) -> dict[str, int]:
-    """``{dst: int}`` for each ``src: dst`` key found in a ``Key: value`` or ``key value``
-    (``/proc/vmstat``, cgroup ``memory.events``) file."""
-    found: dict[str, int] = {}
-    try:
-        with open(path, encoding="utf-8-sig") as fh:
-            for line in fh:
-                key, *values = line.replace(":", " ", 1).split() or [""]
-                if key in wanted:
-                    found[wanted[key]] = int(values[0])
-                    if len(found) == len(wanted):
-                        break
-    except (OSError, ValueError, IndexError):
-        return {}
-    return found
-
-
-def sample_memory() -> dict[str, Any]:
-    """Cheap /proc snapshot (KiB): own RSS + MemTotal/MemAvailable + swap used.  Linux-only
-    (``{}`` elsewhere), never raises; the 30s heartbeat embeds it so OOM cycles are classifiable."""
-    sample = _proc_fields("/proc/self/status", {"VmRSS": "rss_kib"})
-    mem = _proc_fields("/proc/meminfo", {"MemTotal": "mem_total_kib", "MemAvailable": "mem_available_kib",
-                                         "SwapTotal": "SwapTotal", "SwapFree": "SwapFree"})
-    swap_total, swap_free = mem.pop("SwapTotal", None), mem.pop("SwapFree", None)
-    sample.update(mem)
-    if swap_total is not None and swap_free is not None:
-        sample["swap_used_kib"] = swap_total - swap_free
-    return sample
-
-
-_PSI_ROOT = Path("/proc/pressure")
-
-
-def _psi_fields(path: Path) -> dict[str, float]:
-    """``{some_avg10, some_avg60, full_avg10, full_avg60}`` from one PSI file, whose lines read
-    ``some avg10=0.00 avg60=0.00 avg300=0.00 total=0``."""
-    fields: dict[str, float] = {}
-    with open(path, encoding="utf-8-sig") as fh:
-        for line in fh:
-            kind, *pairs = line.split() or [""]
-            if kind not in ("some", "full"):
-                continue
-            for key, _, value in (pair.partition("=") for pair in pairs):
-                if key in ("avg10", "avg60"):
-                    fields[f"{kind}_{key}"] = float(value)
-    return fields
-
-
-def sample_pressure_stall(root: Optional[Path] = None) -> dict[str, dict[str, float]]:
-    """Linux PSI stall percentages: ``{"memory": {...}, "io": {...}}`` from ``/proc/pressure``
-    (``root`` overrides it for tests).  A resource whose file is missing or unparsable is left
-    out, so off Linux the result is ``{}``.  Never raises."""
-    base = _PSI_ROOT if root is None else root
-    sample: dict[str, dict[str, float]] = {}
-    for resource in ("memory", "io"):
-        try:
-            if fields := _psi_fields(base / resource):
-                sample[resource] = fields
-        except (OSError, ValueError):
-            continue
-    return sample
-
-
-_VMSTAT_PATH = "/proc/vmstat"
-_CGROUP_ROOT = Path("/sys/fs/cgroup")
 # Counter growth is compared only when the dead life's last heartbeat is this recent: a supervisor
 # restart takes seconds, and over a longer gap the counters say nothing about that death.
 _OOM_WINDOW_S = 900.0
-
-
-def _cgroup_v2_events_path() -> Optional[Path]:
-    """This process's cgroup v2 ``memory.events``, or ``None`` without a unified-hierarchy entry.
-    Resolve membership per sample: a supervisor can move a running gateway."""
-    try:
-        from gateway.cgroup_cleanup import _own_cgroup_path
-
-        own = _own_cgroup_path()
-    except (ImportError, OSError, ValueError):
-        return None
-    return _CGROUP_ROOT / own.lstrip("/") / "memory.events" if own else None
-
-
-def sample_oom_kills() -> dict[str, Any]:
-    """Kernel OOM-kill counters, so the next boot can tell whether the kernel OOM-killed a
-    process while this life was dying: ``boot_id``, ``host_oom_kills`` (``oom_kill`` in
-    ``/proc/vmstat``, host-wide: counts every process the kernel OOM-killed) and
-    ``cgroup_oom_kills`` (``oom_kill`` in this process's cgroup v2 ``memory.events``: only kills
-    inside the gateway's own cgroup, i.e. its systemd unit or container, tool subprocesses
-    included) with ``cgroup_id`` (the cgroup directory's inode: a recreated cgroup, e.g. after a
-    systemd unit or container restart, gets a new one and a counter reset to 0).  Each key is
-    present only when readable: Linux-only (``{}`` elsewhere), cgroup v1 has no counter.  Never
-    raises."""
-    sample: dict[str, Any] = {}
-    try:
-        from hermes_cli.process_identity import _live_boot_id
-
-        if boot_id := _live_boot_id():
-            sample["boot_id"] = boot_id
-    except Exception:
-        logger.debug("boot_id unavailable for the OOM-kill sample", exc_info=True)
-    sample.update(_proc_fields(_VMSTAT_PATH, {"oom_kill": "host_oom_kills"}))
-    if (events := _cgroup_v2_events_path()) is not None and (
-            counter := _proc_fields(str(events), {"oom_kill": "cgroup_oom_kills"})):
-        try:
-            sample.update(counter, cgroup_id=events.parent.stat().st_ino)
-        except (OSError, ValueError):
-            pass  # cgroup removed between the read and the stat: no comparable counter
-    return sample
 
 
 def _heartbeat_oom_baseline(sentinel: dict[str, Any], hb: dict[str, Any]) -> Any:
@@ -165,9 +64,8 @@ def _heartbeat_oom_baseline(sentinel: dict[str, Any], hb: dict[str, Any]) -> Any
     pid = hb.get("pid")
     if type(pid) is not int or pid != sentinel.get("pid"):
         return None
-    from gateway.memory_status import _parse_iso
 
-    written = _parse_iso(hb.get("updated_at"))
+    written = parse_iso(hb.get("updated_at"))
     if written is None:
         return None
     claimed = sentinel.get("start_time")
@@ -200,14 +98,6 @@ def _oom_kill_scope(prior: Any) -> Optional[str]:
     if valid("host_oom_kills") and now["host_oom_kills"] > prior["host_oom_kills"]:
         return "host"
     return None
-
-
-def _read_json(path: Path) -> Optional[dict[str, Any]]:
-    try:
-        data = json.loads(path.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError):
-        return None
-    return data if isinstance(data, dict) else None
 
 
 def _write_sentinel(payload: dict[str, Any], home: Optional[Path]) -> None:
@@ -271,19 +161,18 @@ def _pid_is_sentinel_owner(pid: Any, start_time: Any, create_time: Any) -> bool:
 def _suspected_oom(mem: dict[str, Any]) -> bool:
     """Heuristic only (classification stays with the reader); thresholds are
     memory_status' "critical" tier so a live warning and a post-mortem verdict agree."""
-    from gateway.memory_status import _CRITICAL_AVAILABLE_FRACTION, _CRITICAL_AVAILABLE_KIB
 
     total, avail = mem.get("mem_total_kib"), mem.get("mem_available_kib")
     if not isinstance(avail, int):
         return False
-    return avail < _CRITICAL_AVAILABLE_KIB or (
-        isinstance(total, int) and total > 0 and avail / total < _CRITICAL_AVAILABLE_FRACTION
+    return avail < CRITICAL_AVAILABLE_KIB or (
+        isinstance(total, int) and total > 0 and avail / total < CRITICAL_AVAILABLE_FRACTION
     )
 
 
 def detect_unclean_exit(home: Optional[Path] = None) -> Optional[dict[str, Any]]:
     """Evidence dict when the previous life died uncleanly, else ``None``. Read-only."""
-    return _unclean_exit_evidence(_read_json(get_lifecycle_sentinel_path(home)), home)
+    return _unclean_exit_evidence(read_json(get_lifecycle_sentinel_path(home)), home)
 
 
 def _unclean_exit_evidence(sentinel: Optional[dict[str, Any]], home: Optional[Path]) -> Optional[dict[str, Any]]:
@@ -306,7 +195,7 @@ def _unclean_exit_evidence(sentinel: Optional[dict[str, Any]], home: Optional[Pa
     try:
         from gateway.shutdown_watchdog import get_loop_heartbeat_path
 
-        hb = _read_json(get_loop_heartbeat_path(home)) or {}
+        hb = read_json(get_loop_heartbeat_path(home)) or {}
     except Exception:
         logger.debug("Heartbeat unreadable for unclean-exit evidence", exc_info=True)
         hb = {}
@@ -410,7 +299,7 @@ def _report_watchdog_exit(sentinel: dict[str, Any], home: Optional[Path]) -> dic
     (``phase=exited`` with a ``WATCHDOG_EXIT_REASONS`` reason), after appending a
     ``gateway.previous_watchdog_exit`` exit-diag record; ``{}`` otherwise.  Without this the
     next claim overwrites the only record of why the gateway restarted (#148527)."""
-    from gateway.status import is_watchdog_exit_reason
+    from gateway.watchdog_exit import is_watchdog_exit_reason
 
     reason = sentinel.get("exit_reason")
     if sentinel.get("phase") != "exited" or not is_watchdog_exit_reason(reason):
@@ -440,7 +329,7 @@ def record_startup(home: Optional[Path] = None, *, defer_integrity_check: bool =
     evidence: Optional[dict[str, Any]] = None
     watchdog_exit: dict[str, Any] = {}
     try:
-        sentinel = _read_json(get_lifecycle_sentinel_path(home)) or {}  # one read for both verdicts
+        sentinel = read_json(get_lifecycle_sentinel_path(home)) or {}  # one read for both verdicts
         evidence = _unclean_exit_evidence(sentinel, home)
         if evidence is not None:
             _report_unclean_exit(evidence, home, defer_integrity_check=defer_integrity_check)
@@ -467,7 +356,7 @@ def record_startup(home: Optional[Path] = None, *, defer_integrity_check: bool =
             if evidence.get("suspected_oom"):
                 claim["prior_suspected_oom"] = True
             if evidence.get("oom_kill_seen"):
-                claim["prior_oom_kill_seen"], claim["prior_oom_kill_scope"] = True, evidence.get("oom_kill_scope")
+                claim["prior_oom_kill_scope"] = evidence.get("oom_kill_scope")
         claim.update(watchdog_exit)
         _write_sentinel(claim, home)
     except Exception:
@@ -665,7 +554,7 @@ def mark_exited(exit_code: Optional[int] = None, reason: str = "graceful_shutdow
     be clobbered.  ``pid=None`` / malformed sentinels have unknown ownership → left alone.
     """
     try:
-        sentinel = _read_json(get_lifecycle_sentinel_path(home))
+        sentinel = read_json(get_lifecycle_sentinel_path(home))
         if sentinel is not None and sentinel.get("pid") != os.getpid():
             return
         exited: dict[str, Any] = {"phase": "exited", "pid": os.getpid(), "exit_code": exit_code, "exit_reason": reason,
@@ -686,7 +575,7 @@ def read_prior_exit_label(profile_home: Path) -> str:
     """``clean``/``unclean``/``unknown`` for the profile's last gateway life; annotates
     ``container-boot.log``.  ``running`` is unclean: the old PID namespace is gone at container boot."""
     try:
-        phase = (_read_json(get_lifecycle_sentinel_path(profile_home)) or {}).get("phase")
+        phase = (read_json(get_lifecycle_sentinel_path(profile_home)) or {}).get("phase")
         return {"exited": "clean", "running": "unclean"}.get(phase, "unknown")
     except Exception:
         return "unknown"

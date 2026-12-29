@@ -224,7 +224,7 @@ class TestCollectMemoryStatus:
         for prior, expected in (({"prior_oom_kill_seen": True, "prior_oom_kill_scope": "host"}, "host"),
                                 ({"prior_oom_kill_seen": True, "prior_oom_kill_scope": "cgroup"}, "cgroup"),
                                 ({"prior_oom_kill_seen": True, "prior_oom_kill_scope": ["x"]}, None),
-                                ({"prior_oom_kill_scope": "host"}, None)):
+                                ({"prior_oom_kill_scope": "host"}, "host")):
             _write_sentinel(tmp_path, {"phase": "running", "pid": 999, **prior})
             assert collect_memory_status(tmp_path, now=_NOW)["last_boot_oom_kill"] == expected
 

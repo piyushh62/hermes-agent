@@ -154,6 +154,11 @@ def _live_boot_id() -> Optional[str]:
         return None
 
 
+def live_boot_id() -> Optional[str]:
+    """Return the kernel boot ID for comparing memory samples across boots."""
+    return _live_boot_id()
+
+
 # No live process has a negative boot_start, so an entry from an earlier boot never matches.
 _EARLIER_BOOT = -1.0
 

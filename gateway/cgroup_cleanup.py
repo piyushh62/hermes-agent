@@ -29,6 +29,11 @@ def _own_cgroup_path() -> str | None:
     return match.group(1).strip() if match else None
 
 
+def own_cgroup_path() -> str | None:
+    """Return this process’s current unified cgroup path, if available."""
+    return _own_cgroup_path()
+
+
 def _read_cgroup_pids(cgroup_path: str) -> list[int]:
     try:
         raw = Path(f"/sys/fs/cgroup{cgroup_path}/cgroup.procs").read_text(encoding="utf-8")

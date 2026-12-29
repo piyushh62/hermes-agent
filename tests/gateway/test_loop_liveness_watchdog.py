@@ -393,7 +393,7 @@ def _fire_liveness_watchdog(tmp_path, monkeypatch, sample_memory, *, join_timeou
     psi_root.mkdir()
     (psi_root / "memory").write_text(_PSI_MEMORY, encoding="utf-8")
     (psi_root / "io").write_text(_PSI_IO, encoding="utf-8")
-    monkeypatch.setattr("gateway.lifecycle_ledger._PSI_ROOT", psi_root)
+    monkeypatch.setattr("gateway.memory_evidence._PSI_ROOT", psi_root)
     monkeypatch.setattr("gateway.shutdown_watchdog.sample_memory", sample_memory)
     monkeypatch.setattr("hermes_logging.drain_log_queue", drain)
     record_startup(tmp_path)

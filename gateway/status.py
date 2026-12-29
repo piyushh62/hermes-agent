@@ -9,6 +9,7 @@ import json
 import logging
 import math
 import os
+from gateway.watchdog_exit import WATCHDOG_EXIT_REASONS as WATCHDOG_EXIT_REASONS, is_watchdog_exit_reason as is_watchdog_exit_reason
 import re
 import shlex
 import signal
@@ -372,15 +373,6 @@ def normalize_updated_at(value: Any) -> Optional[str]:
     return None
 
 
-# ``exit_reason`` values the out-of-loop watchdogs (gateway/shutdown_watchdog.py) stamp together with
-# ``gateway_state: degraded`` right before they hard-exit a wedged process (#113372).
-WATCHDOG_EXIT_REASONS = frozenset({"loop_liveness_watchdog", "shutdown_watchdog"})
-
-
-def is_watchdog_exit_reason(reason: Any) -> bool:  # str check first: an unhashable one would raise
-    return isinstance(reason, str) and reason in WATCHDOG_EXIT_REASONS
-
-
 def retained_gateway_state(runtime: Any) -> str:
     """What a NOT-running gateway's retained ``gateway_state.json`` says about it now:
     ``"startup_failed"`` (or a watchdog-stamped ``"degraded"``) only while the operator still
@@ -398,7 +390,7 @@ def retained_gateway_state(runtime: Any) -> str:
     if rt.get("desired_state") != "stopped":
         if rt.get("gateway_state") == "startup_failed":
             return "startup_failed"
-        if rt.get("gateway_state") == "degraded" and rt.get("exit_reason") in WATCHDOG_EXIT_REASONS:
+        if rt.get("gateway_state") == "degraded" and is_watchdog_exit_reason(rt.get("exit_reason")):
             return "degraded"
     return "stopped"
 
@@ -1071,7 +1063,7 @@ def _prepare_runtime_status_update(
     error_code: Any = _UNSET, error_message: Any = _UNSET, needs_attention: Any = _UNSET,
     retrying_since: Any = _UNSET, served_profiles: Any = _UNSET, session_store: Any = _UNSET,
     parked_profiles: Any = _UNSET, multiplex_standalone_reason: Any = _UNSET,
-    platform_metrics: Any = _UNSET,
+    platform_metrics: Any = _UNSET, profile_routes: Any = _UNSET,
     ingress_url: Any = _UNSET, listener_base: Any = _UNSET, clear_profile_platforms: bool = False,
     drop_profile_platforms: Optional[str] = None, keep_platforms: Iterable[str] = (),
     load_existing: bool = True, reload_existing: bool = False,
@@ -1111,7 +1103,7 @@ def _prepare_runtime_status_update(
             # Profiles the multiplexer could not serve, name -> reason; clients fail fast on them.
             ("parked_profiles", parked_profiles, lambda v: {str(k): str(r) for k, r in dict(v or {}).items()}),
             ("multiplex_standalone_reason", multiplex_standalone_reason, lambda v: str(v) if v else None),
-            ("session_store", session_store, _coerce_session_store),
+            ("session_store", session_store, _coerce_session_store), ("profile_routes", profile_routes, list),
         ))
         if platform is not _UNSET:
             platform_payload = copy.deepcopy(payload["platforms"].get(platform, {}))

@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from gateway import cgroup_cleanup, lifecycle_ledger
+from gateway import memory_evidence
 from gateway.lifecycle_ledger import detect_unclean_exit, get_lifecycle_sentinel_path, record_startup, sample_oom_kills
 from gateway.memory_status import collect_memory_status
 from gateway.shutdown_watchdog import get_loop_heartbeat_path, write_loop_heartbeat
@@ -43,8 +44,8 @@ class _Kernel:
         self.self_cgroup.parent.mkdir(parents=True)
         self.events.parent.mkdir(parents=True)
         self.boot_id: str | None = _BOOT
-        monkeypatch.setattr(lifecycle_ledger, "_VMSTAT_PATH", str(self.vmstat))
-        monkeypatch.setattr(lifecycle_ledger, "_CGROUP_ROOT", self.cgroup_root)
+        monkeypatch.setattr(memory_evidence, "_VMSTAT_PATH", str(self.vmstat))
+        monkeypatch.setattr(memory_evidence, "_CGROUP_ROOT", self.cgroup_root)
         real_path = cgroup_cleanup.Path
         monkeypatch.setattr(cgroup_cleanup, "Path",
                             lambda p: self.self_cgroup if p == "/proc/self/cgroup" else real_path(p))
@@ -121,7 +122,7 @@ def test_cgroup_counter_increase_is_cgroup_scoped_oom_kill_activity(tmp_path: Pa
     assert evidence is not None and evidence["oom_kill_seen"] is True
     assert evidence["oom_kill_scope"] == "cgroup"
     sentinel = json.loads(get_lifecycle_sentinel_path(tmp_path).read_text(encoding="utf-8"))
-    assert sentinel["prior_oom_kill_seen"] is True and sentinel["prior_oom_kill_scope"] == "cgroup"
+    assert "prior_oom_kill_seen" not in sentinel and sentinel["prior_oom_kill_scope"] == "cgroup"
     assert collect_memory_status(tmp_path)["last_boot_oom_kill"] == "cgroup"
     [record] = [json.loads(line) for line in
                 (tmp_path / "logs" / "gateway-exit-diag.log").read_text(encoding="utf-8").splitlines()]
@@ -337,3 +338,28 @@ def test_sampler_follows_changed_membership(kernel):
     assert sample_oom_kills()["cgroup_oom_kills"] == 2
     kernel.self_cgroup.write_text("0::/different.slice\n", encoding="utf-8")
     assert "cgroup_oom_kills" not in sample_oom_kills()
+
+
+def test_stuck_sampler_cannot_block_or_multiply_heartbeat_workers(monkeypatch):
+    import threading
+    from gateway import shutdown_watchdog as watchdog
+
+    started, release = threading.Event(), threading.Event()
+    gate = threading.Lock()
+    monkeypatch.setattr(watchdog, "_sample_gate", gate)
+
+    def stalled():
+        started.set()
+        release.wait(3)
+        return {"host_oom_kills": 7}
+
+    monkeypatch.setattr(watchdog, "sample_oom_kills", stalled)
+    try:
+        assert watchdog._heartbeat_samples() == {}
+        assert started.wait(1)
+        assert watchdog._heartbeat_samples() == {}
+        assert gate.locked()
+    finally:
+        release.set()
+        assert gate.acquire(timeout=1)
+        gate.release()

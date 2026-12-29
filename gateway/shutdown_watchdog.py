@@ -24,8 +24,8 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, Optional
 
 # Top-level, not lazy: at fire time the host may be thrashing, and a first import reads disk.
-from gateway.lifecycle_ledger import sample_memory, sample_oom_kills, sample_pressure_stall
-from gateway.memory_status import PRESSURE_CRITICAL, _mb, classify_pressure
+from gateway.memory_evidence import sample_memory, sample_oom_kills, sample_pressure_stall
+from gateway.memory_evidence import PRESSURE_CRITICAL, to_mb, classify_pressure
 from gateway.restart import GATEWAY_SERVICE_RESTART_EXIT_CODE
 from hermes_constants import get_hermes_home, get_process_hermes_home
 from utils import atomic_json_write
@@ -238,7 +238,7 @@ def _liveness_memory_snapshot(out: dict[str, Any]) -> None:
         out["snapshot"] = {"mem": mem, "psi": psi, "host_memory_pressure": pressure}
         if pressure != PRESSURE_CRITICAL:
             return
-        mib = [_mb(mem.get(key)) for key in ("mem_available_kib", "mem_total_kib", "rss_kib")]
+        mib = [to_mb(mem.get(key)) for key in ("mem_available_kib", "mem_total_kib", "rss_kib")]
         logger.error(  # ERROR, not CRITICAL: the kill itself is the one CRITICAL line
             "Host memory pressure is critical at the liveness-watchdog kill (MemAvailable %s MiB "
             "of %s MiB, gateway RSS %s MiB, PSI memory full avg10=%s): a restart frees only the "
@@ -327,6 +327,34 @@ def _thread_name(ident: Optional[int]) -> Optional[str]:
     return next((thread.name for thread in threading.enumerate() if thread.ident == ident), None)
 
 
+_sample_gate = threading.Lock()
+
+
+def _heartbeat_samples() -> dict:
+    """Bound procfs latency and outstanding workers. Never restamp a stale sample."""
+    if not _sample_gate.acquire(blocking=False):
+        return {}
+    result = {}
+    ready = threading.Event()
+
+    def collect():
+        try:
+            for key, sample in (("mem", sample_memory), ("oom", sample_oom_kills)):
+                with contextlib.suppress(Exception):
+                    if value := sample():
+                        result[key] = value
+        finally:
+            _sample_gate.release()
+            ready.set()
+
+    try:
+        threading.Thread(target=collect, name="heartbeat-memory", daemon=True).start()
+    except Exception:
+        _sample_gate.release()
+        raise
+    return result if ready.wait(0.05) else {}
+
+
 def write_loop_heartbeat(
     *, pid: Optional[int] = None, start_time: Optional[float] = None,
     home: Optional[Path] = None, extra: Optional[dict[str, Any]] = None) -> Path:
@@ -338,12 +366,8 @@ def write_loop_heartbeat(
                                "monotonic": time.monotonic()}
     if start_time is not None:
         payload["start_time"] = float(start_time)
-    with contextlib.suppress(Exception):  # after an unclean death this is the last memory record
-        if mem := sample_memory():
-            payload["mem"] = mem
-    with contextlib.suppress(Exception):  # lets the next boot see kernel OOM-kill activity after this life
-        if oom := sample_oom_kills():
-            payload["oom"] = oom
+    with contextlib.suppress(Exception):
+        payload.update(_heartbeat_samples())
     if extra:
         payload.update(extra)
     try:
