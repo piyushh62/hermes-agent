@@ -8,7 +8,7 @@
 
 import type { WindowSizeMode } from './window-size-types'
 
-const MIN_WIDTH = 400
+const MIN_WIDTH = 480 // Match the standalone Browser window minimum.
 const MIN_HEIGHT = 620
 
 // Keep at least this much of the window over a display work area before we trust

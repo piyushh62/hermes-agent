@@ -54,6 +54,7 @@ test('sanitizeWindowState keeps a valid full state and rounds HiDPI fractions', 
 test('sanitizeWindowState floors size to the minimums', () => {
   const state = sanitizeWindowState({ width: 10, height: 10 })!
   assert.equal(state.width, MIN_WIDTH)
+  assert.ok(state.width >= 480)
   assert.equal(state.height, MIN_HEIGHT)
 })
 
