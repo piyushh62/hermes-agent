@@ -145,16 +145,12 @@ def resolve_client_socket_path(home: Path) -> Optional[Path]:
     direct socket yields a validated private pointer's target when there is one, else the direct
     path itself. Path discovery only: it does not authenticate the listener."""
     direct = Path(home) / _SOCKET_FILENAME
-    with contextlib.suppress(OSError):  # an un-stat-able stale inode (#123761) is absent, not an error
-        if direct.exists():
-            if not _IS_WINDOWS and direct.lstat().st_mode & 0o077:
-                # A shared mount can retain the unusable direct inode after fallback. Without a valid
-                # pointer, keep answering with the direct path: a "no gateway" answer would let
-                # lifecycle guards skip the live-work check of an older gateway still serving there.
-                from hermes_cli.gateway_runtime_discovery import resolve_private_socket_path
-                with contextlib.suppress(OSError, ValueError):
-                    return resolve_private_socket_path(Path(home).resolve())
-            return direct
+    if not _IS_WINDOWS:
+        from hermes_cli.gateway_runtime_discovery import resolve_diagnostic_socket_path
+
+        return resolve_diagnostic_socket_path(Path(home))
+    if direct.exists():
+        return direct
     with contextlib.suppress(OSError):
         pointer = Path(home) / _POINTER_FILENAME
         target = pointer.read_text(encoding="utf-8-sig").strip() if pointer.is_file() else ""
@@ -431,7 +427,11 @@ class GatewayControlServer:
             os.umask(old_umask)
         with contextlib.suppress(OSError):
             os.chmod(bind_path, 0o600)
-        node = bind_path.lstat()
+        try:
+            node = bind_path.lstat()
+        except OSError:
+            # Retry transient metadata failures. Never record an unverified path for cleanup.
+            node = bind_path.lstat()
         if not stat.S_ISSOCK(node.st_mode) or node.st_uid != os.getuid():  # windows-footgun: ok -- POSIX listener
             raise PermissionError("control socket must be a socket owned by the gateway user")
         # cleanup_files() checks this inode before unlinking the path.
@@ -439,7 +439,8 @@ class GatewayControlServer:
         self._file_identities[bind_path] = (node.st_dev, node.st_ino)
         if node.st_mode & 0o077:
             # chmod can fail or silently do nothing on a shared mount.
-            raise OSError(errno.EOPNOTSUPP, "filesystem cannot keep control socket private", str(bind_path))
+            raise OSError(errno.EOPNOTSUPP, f"filesystem cannot keep control socket private in {bind_path.parent}; "
+                          "set XDG_RUNTIME_DIR or TMPDIR to a private local directory", str(bind_path))
         return bind_path
 
     async def _start_windows(self) -> bool:

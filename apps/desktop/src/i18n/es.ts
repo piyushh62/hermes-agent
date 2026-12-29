@@ -4061,6 +4061,8 @@ export const esOverrides = {
     row: {
       pin: 'Fijar',
       unpin: 'Desfijar',
+      pinFailed: 'No se pudo fijar la sesión',
+      unpinFailed: 'No se pudo desfijar la sesión',
       markUnread: 'Marcar como no leído',
       markRead: 'Marcar como leído',
       unreadFailed: 'No se pudo actualizar el estado de no leído',
@@ -4433,6 +4435,7 @@ export const esOverrides = {
     }
   },
   statusStack: {
+    rosterDelayed: seconds => `Actualizaciones de subagentes retrasadas · ${seconds} s`,
     hideStack: 'Ocultar la pila de estado',
     showStack: 'Mostrar la pila de estado',
     agents: 'Agentes',
@@ -5435,7 +5438,6 @@ export const esOverrides = {
       processingPrompt: 'Procesando el prompt',
       waitingForModel: model => `Esperando a ${model}`,
       waitingForResponse: 'Esperando respuesta',
-      waitingFirstToken: model => `Esperando a ${model} · primer token`,
       waitingSlowModel: model => `Esperando a ${model} · tarda más de lo habitual`,
       waitingSlowResponse: 'Tarda más de lo habitual',
       stillThinking: 'Sigue pensando',

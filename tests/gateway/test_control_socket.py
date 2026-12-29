@@ -66,17 +66,18 @@ def test_short_home_binds_in_home(tmp_path: Path):
         shutil.rmtree(short_root, ignore_errors=True)
 
 
-def test_client_resolution_prefers_direct_then_pointer(home: Path, tmp_path: Path):
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX pointer permissions")
+def test_client_resolution_rejects_unvalidated_pointer(home: Path, tmp_path: Path):
     assert resolve_client_socket_path(home) is None
     # pointer file to an existing socket-ish file
     target = tmp_path / "elsewhere.sock"
     target.touch()
     (home / "gateway.sock.path").write_text(str(target), encoding="utf-8")
-    assert resolve_client_socket_path(home) == target
-    # A private direct file wins over the pointer.
+    assert resolve_client_socket_path(home) is None
+    # A regular file is not a direct listener either.
     direct = home / "gateway.sock"
     direct.touch(mode=0o600)
-    assert resolve_client_socket_path(home) == direct
+    assert resolve_client_socket_path(home) is None
 
 
 def test_windows_pipe_name_is_stable_and_home_scoped(tmp_path: Path):
@@ -674,6 +675,8 @@ def test_query_gateway_control_checked_distinguishes_absent_stale_from_post_conn
         stale.bind(str(bind))
     if pointer is not None:
         pointer.write_text(str(bind), encoding="utf-8")
+        pointer.chmod(0o600)
+        bind.chmod(0o600)
     assert resolve_client_socket_path(home) == bind
     assert query_gateway_control_checked(home, "identify", timeout=0.5) == (None, False)
 

@@ -166,6 +166,21 @@ def connect_private(home: Path, timeout: float) -> socket.socket:
         raise
 
 
+def resolve_diagnostic_socket_path(home: Path) -> Path | None:
+    """Require the normal pointer checks. Legacy direct listeners remain discoverable."""
+    try:
+        return resolve_private_socket_path(home.resolve())
+    except (OSError, ValueError):
+        direct = home / "gateway.sock"
+        try:
+            node = direct.lstat()
+        except OSError:
+            return None
+        if stat.S_ISSOCK(node.st_mode) and node.st_uid == os.getuid():  # windows-footgun: ok — POSIX sockets
+            return direct
+        return None
+
+
 def resolve_private_socket_path(home: Path) -> Path:
     """Validated control socket for ``home``: the direct socket when it is a private socket this user
     owns; the validated pointer's target when the direct node is absent or is an owned socket with

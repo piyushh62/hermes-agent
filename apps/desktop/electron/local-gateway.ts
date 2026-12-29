@@ -484,6 +484,8 @@ export function createLocalGatewayDials() {
 // cannot establish (no xattrs/NSS): a group-writable home returns true so the caller hands the
 // ticket to the Python bridge, which applies that exact policy. The socket, pointer and fallback
 // directory stay owner-only.
+class SharedControlNodeError extends Error {}
+
 export async function privateNode(file: string, kind: 'directory' | 'socket' | 'file' | 'home'): Promise<boolean> {
   const node = await fs.lstat(file)
   const valid = { directory: node.isDirectory(), home: node.isDirectory(), socket: node.isSocket(), file: node.isFile() }[kind]
@@ -509,7 +511,7 @@ export async function privateNode(file: string, kind: 'directory' | 'socket' | '
   }
 
   if (kind !== 'home' && node.mode & 0o077) {
-    throw new Error(`Unsafe gateway control path: ${quoted} is accessible to other users (mode ${(node.mode & 0o777).toString(8)}): run chmod go-rwx ${quoted}`)
+    throw new SharedControlNodeError(`Unsafe gateway control path: ${quoted} is accessible to other users (mode ${(node.mode & 0o777).toString(8)}): run chmod go-rwx ${quoted}`)
   }
 
   return kind === 'home' && Boolean(node.mode & 0o020)
@@ -788,24 +790,37 @@ export async function reservedHome(dir: string): Promise<string> {
   return process.platform === 'win32' ? fs.realpath(dir) : posixRealpath(dir)
 }
 
+async function pointerSocket(home: string): Promise<string> {
+  const pointer = path.join(home, 'gateway.sock.path')
+  await privateNode(pointer, 'file')
+  const target = (await fs.readFile(pointer, 'utf8')).trim()
+  const hash = crypto.createHash('sha256').update(home).digest('hex').slice(0, 16)
+
+  if (!path.isAbsolute(target) || path.basename(path.dirname(target)) !== `hermes-gw-${hash}` || path.basename(target) !== 'control.sock') {throw new Error('Invalid gateway control pointer')}
+  await privateNode(path.dirname(target), 'directory')
+  await privateNode(target, 'socket')
+
+  return target
+}
+
 export async function resolveControlSocket(home: string): Promise<string> {
   const socketPath = path.join(home, 'gateway.sock')
 
-  try { await privateNode(socketPath, 'socket') } catch (error) {
+  try {
+    await privateNode(socketPath, 'socket')
+    return socketPath
+  } catch (error) {
+    if (error instanceof SharedControlNodeError) {
+      // Only an owned socket with unsafe permissions can yield to a private pointer.
+      try {
+        return await pointerSocket(home)
+      } catch {
+        throw error
+      }
+    }
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {throw error}
-    const pointer = path.join(home, 'gateway.sock.path')
-    await privateNode(pointer, 'file')
-    const target = (await fs.readFile(pointer, 'utf8')).trim()
-    const hash = crypto.createHash('sha256').update(home).digest('hex').slice(0, 16)
-
-    if (!path.isAbsolute(target) || path.basename(path.dirname(target)) !== `hermes-gw-${hash}` || path.basename(target) !== 'control.sock') {throw new Error('Invalid gateway control pointer')}
-    await privateNode(path.dirname(target), 'directory')
-    await privateNode(target, 'socket')
-
-    return target
+    return pointerSocket(home)
   }
-
-  return socketPath
 }
 
 /** The Desktop's interactive socket is the one shared-primary route: its renderer selects every

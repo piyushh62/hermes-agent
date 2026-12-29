@@ -162,3 +162,34 @@ def test_stale_pointer_retries_owned_direct_only_before_send(tmp_path, monkeypat
     else:
         assert answer == (None, True)
         factory.assert_called_once()
+
+
+@pytest.mark.parametrize("mode", [0o600, 0o666])
+def test_bind_rechecks_transient_metadata_and_explains_insecure_filesystem(tmp_path, monkeypatch, mode):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    target = tmp_path / "control.sock"
+    server = GatewayControlServer(home=tmp_path)
+    real_lstat = Path.lstat
+    start = AsyncMock()
+    monkeypatch.setattr(asyncio, "start_unix_server", start)
+    attempts = []
+
+    def metadata(path):
+        if path != target or not start.await_count:
+            return real_lstat(path)
+        attempts.append(path)
+        if len(attempts) == 1:
+            raise OSError(errno.EIO, "transient metadata failure")
+        return SimpleNamespace(st_mode=stat.S_IFSOCK | mode, st_uid=os.getuid(), st_dev=1, st_ino=9)
+
+    monkeypatch.setattr(Path, "lstat", metadata)
+    bind = server._bind_posix(target, tmp_path / "gateway.sock.path")
+    if mode == 0o600:
+        assert asyncio.run(bind) == target
+    else:
+        with pytest.raises(OSError, match="XDG_RUNTIME_DIR or TMPDIR") as failure:
+            asyncio.run(bind)
+        assert str(tmp_path) in str(failure.value)
+    assert server._file_identities[target] == (1, 9)
