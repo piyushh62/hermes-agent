@@ -61,13 +61,13 @@ function ownerRouteMode(
   connection: Pick<HermesConnection, 'connectionId' | 'mode'> | null,
   primaryRoute: PrimaryGatewayRoute,
   gatewayOpen: boolean
-): 'local' | 'remote' | null {
+): 'local' | 'remote' | 'unknown' | null {
   const mode =
     dialedGatewayModeFor(owner.connectionId, owner.profile) ??
     ownerConnectionMode(owner) ??
     modeForConnection(owner.connectionId, owner.profile, connection, primaryRoute)
 
-  return mode ?? (gatewayOpen ? 'remote' : null)
+  return mode ?? (gatewayOpen ? 'unknown' : null)
 }
 
 function resolveOnboardingTargetMode(
@@ -77,7 +77,7 @@ function resolveOnboardingTargetMode(
   gatewayOpen: boolean,
   _registry: DesktopConnectionsRegistry | null,
   _activationEpoch: number
-): 'local' | 'remote' | null {
+): 'local' | 'remote' | 'unknown' | null {
   const owner = sessionRpcOwner(focusedStoredSessionId)
 
   if (isSessionOwnerRoute(owner)) {
@@ -113,6 +113,7 @@ export function useFirstRunOnboarding(request: OnboardingRequest, open: Onboardi
   const registry = useStore($connectionsRegistry)
   const activationEpoch = useGatewayActivationEpoch()
   const setupGuide = useStore($setupGuideOnboarding)
+  const skippedUnknownOwner = useRef(false)
   const lastMode = useRef<boolean | null>(null)
   const skipByHost = !isMainWindow() || hasBrowserHostBootstrap() || isBrowserHostedDesktop()
 
@@ -137,10 +138,15 @@ export function useFirstRunOnboarding(request: OnboardingRequest, open: Onboardi
     }
 
     if (gatewaySwitching) {
+      skippedUnknownOwner.current = false
       return
     }
 
-    if (targetMode === 'remote') {
+    // Once the overlay is released, late registry data must not start a second boot flow.
+    if (targetMode === 'unknown') {
+      skippedUnknownOwner.current = true
+    }
+    if (targetMode === 'remote' || skippedUnknownOwner.current) {
       markOnboardingDecided()
       return
     }

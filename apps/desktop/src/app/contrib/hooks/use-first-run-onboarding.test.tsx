@@ -696,7 +696,7 @@ describe('useFirstRunOnboarding', () => {
   })
 
   it('releases the hold without onboarding.state once the gateway opens and the registry read never landed', async () => {
-    const { gateway, hook, presence, session, states } = await loadFresh()
+    const { gateway, hook, presence, registry, session, states } = await loadFresh()
     const backend = makeBackend()
     const localConn = makeConnection('local', 'local')
 
@@ -718,6 +718,12 @@ describe('useFirstRunOnboarding', () => {
     rerender({ gatewayOpen: true })
 
     expect(presence.$onboardingDecided.get()).toBe(true)
+    expect(backend.calls).toEqual([])
+
+    // A late local registry result must not reopen a settled boot decision.
+    await act(async () => {
+      registry.$connectionsRegistry.set(registryOf(['vps', 'local']))
+    })
     expect(backend.calls).toEqual([])
   })
 

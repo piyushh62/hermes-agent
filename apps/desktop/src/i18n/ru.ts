@@ -2876,6 +2876,8 @@ export const ruOverrides = {
     row: {
       pin: 'Закрепить',
       unpin: 'Открепить',
+      pinFailed: 'Не удалось закрепить сеанс',
+      unpinFailed: 'Не удалось открепить сеанс',
       markUnread: 'Отметить как непрочитанное',
       markRead: 'Отметить как прочитанное',
       unreadFailed: 'Не удалось обновить состояние непрочитанных',
@@ -3243,6 +3245,7 @@ export const ruOverrides = {
     }
   },
   statusStack: {
+    rosterDelayed: seconds => `Обновления субагентов задерживаются · ${seconds} с`,
     hideStack: 'Скрыть панель состояния',
     showStack: 'Показать панель состояния',
     agents: 'Агенты',
@@ -4141,7 +4144,6 @@ export const ruOverrides = {
       loadingResponse: 'Hermes загружает ответ',
       waitingForModel: model => `Ожидание ${model}`,
       waitingForResponse: 'Ожидание ответа',
-      waitingFirstToken: model => `Ожидание ${model} · первый токен`,
       waitingSlowModel: model => `Ожидание ${model} · дольше обычного`,
       waitingSlowResponse: 'Дольше обычного',
       stillThinking: 'Всё ещё думает',
